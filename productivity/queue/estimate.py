@@ -106,6 +106,7 @@ UNIT_CALIBRATION = [           # (wave, items, units, $ from its .cost.md ledger
     ('2026-11-17 (2) salesfirst', 15, 37, 529, False),
     ('2026-11-18 salesfirst', 13, 39, 428, False),
     ('2026-11-20 friendslop', 25, 69, 589, True),
+    ('2026-12-11 survival', 17, 23, 242, False),
 ]
 CODEX = False                  # ponytail: set from --codex in main; a parameter through every caller if it ever matters
 MAX_LANES = 21         # the most lanes a wave has run at once (16 agents at a time)
