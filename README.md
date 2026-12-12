@@ -9,8 +9,10 @@ Skills I've written for Claude Code and Codex, grouped by area. In Codex, type `
 | [`productivity/where`](productivity/where) | `/where`: one thread's status: what it was about, whether its work shipped, and whether the thread is safe to close. |
 | [`gamedev/blender-bpy`](gamedev/blender-bpy) | Rules for fast headless Blender (`bpy`/`bmesh`) scripts and AI-mesh cleanup: no `bpy.ops` in loops, NumPy `foreach_get`/`foreach_set`, UV-safe decimation, Blender 4.1+ smoothing, one-process batching, image prep for image-to-3D, `UCX_` collision hulls. |
 | [`gamedev/rtx3090-image-to-3d`](gamedev/rtx3090-image-to-3d) | Turn a concept image into a game-ready prop (FBX/GLB, LODs, `UCX_` collision, textures) through the local image-to-3D server at `F:\Code\ai-3d-pipeline` on the RTX 3090: check the server, prep the image, submit, monitor, verify. Set up for one PC; see [on another computer](#rtx3090-image-to-3d-on-another-computer). |
+| [`gamedev/3d-asset-batch`](gamedev/3d-asset-batch) | `/3d-asset-batch`: Phase 1 bulk 3D asset generator (for GPT-6.1 Sol `xhigh`). Auto-detects Unreal/Unity/Godot, asks interactive setup questions once into `.3d-pipeline.json`, groups GPU jobs by model (`trellis2` vs `hunyuan3d`), runs `verify_assets.py`, renders 2x2 QA contact sheets, and writes `batch_manifest.json`. |
+| [`gamedev/3d-asset-qa`](gamedev/3d-asset-qa) | `/3d-asset-qa`: Phase 2 visual QA & surgical repair (for Claude Opus 5.5 `xhigh`). Audits `qa_renders/` against concept art and runs single-process headless Blender (`bpy`/`bmesh`) repairs for 90° facing offsets, metallic blowouts, micro-tunnel LOD stalls, and `UCX_` collision hulls. |
 
-`/queue` and `/wave` are manual-only: they run when you type them, never on their own. `/where` is read-only, so it also runs when you ask where a thread stands. `blender-bpy` is reference rules, and loads on its own when a task involves Blender scripting or 3D asset cleanup. `rtx3090-image-to-3d` loads on its own when you ask for a 3D model from an image; it needs the pipeline's server running (`start_server.bat`), and the skill starts it if it is down.
+`/queue`, `/wave`, `/3d-asset-batch`, and `/3d-asset-qa` are manual-only: they run when you type them, never on their own. `/where` is read-only, so it also runs when you ask where a thread stands. `blender-bpy` is reference rules, and loads on its own when a task involves Blender scripting or 3D asset cleanup. `rtx3090-image-to-3d` loads on its own when you ask for a 3D model from an image; it needs the pipeline's server running (`start_server.bat`), and the skill starts it if it is down.
 
 Every skill answers `help`: type `/<skill> help` (for example `/queue help`, `/wave help`, `/handoff help`, `/where help`) to list what it can do. Help starts nothing and changes nothing. In Codex, type `$queue help` and so on.
 
@@ -73,7 +75,9 @@ productivity/
     claude-limits.sh        statusline pass-through that saves Claude's rate limits for quota.py
 gamedev/
   blender-bpy/               Blender bpy/bmesh and 3D asset optimization rules (SKILL.md only)
-  rtx3090-image-to-3d/       drives the local image-to-3D server in F:\Code\ai-3d-pipeline (SKILL.md only)
+  rtx3090-image-to-3d/       drives the local image-to-3d server in F:\Code\ai-3d-pipeline (SKILL.md, and scripts/ for the review-loop comparison)
+  3d-asset-batch/            /3d-asset-batch skill (intake, model-grouped batching, 2x2 QA sheet renderer)
+  3d-asset-qa/               /3d-asset-qa skill (multimodal visual QA & headless bpy/bmesh repair runner)
 docs/superpowers/plans/     implementation plans for past changes to these skills
 ```
 
@@ -87,7 +91,7 @@ for s in queue wave where handoff; do
   ln -sfn "$PWD/productivity/$s" ~/.agents/skills/$s
   ln -sfn "$PWD/productivity/$s" ~/.gemini/config/skills/$s
 done
-for s in blender-bpy rtx3090-image-to-3d; do
+for s in blender-bpy rtx3090-image-to-3d 3d-asset-batch 3d-asset-qa; do
   ln -sfn "$PWD/gamedev/$s" ~/.claude/skills/$s
   ln -sfn "$PWD/gamedev/$s" ~/.agents/skills/$s
   ln -sfn "$PWD/gamedev/$s" ~/.gemini/config/skills/$s
@@ -151,4 +155,12 @@ cd productivity/wave && for f in *.check.mjs; do node "$f" || break; done
 
 ```bash
 python3 productivity/wave/antigravity-host.check.py
+```
+
+```bash
+python3 gamedev/3d-asset-batch/scripts/render_qa_sheet.py --selftest
+```
+
+```bash
+python3 gamedev/3d-asset-qa/scripts/repair_batch_assets.py --selftest
 ```

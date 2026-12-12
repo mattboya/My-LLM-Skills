@@ -1,0 +1,5 @@
+interface:
+  display_name: "3D Asset Batch"
+  short_description: "Bulk-generate 3D game assets, QA contact sheets, and a handoff manifest"
+policy:
+  allow_implicit_invocation: false

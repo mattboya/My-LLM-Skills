@@ -1,0 +1,5 @@
+interface:
+  display_name: "3D Asset QA"
+  short_description: "Visually audit 3D asset contact sheets and apply surgical bpy/bmesh repairs"
+policy:
+  allow_implicit_invocation: false
