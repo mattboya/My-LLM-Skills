@@ -5,11 +5,26 @@ argument-hint: |-
   check      the usage left in this harness, and what to do about it
   now        stop at the end of this chunk and write HANDOFF.md, whatever the usage
   continue   pick the job up from HANDOFF.md
+  help       list these commands; reads nothing
 ---
 
 # /handoff
 
 Long jobs stop dead when a usage limit runs out, often overnight. This skill makes them stop on purpose instead, near the limit, at a clean point, with a note (`HANDOFF.md`) any model can continue from: Claude, Codex or Gemini. The user chooses which model takes over and starts it.
+
+## Input
+
+`help` as the only word (`/handoff help`) → print this table as-is (a table, not a code block, so long lines wrap inside their column), then stop. Don't read the usage, and don't read or write `HANDOFF.md`.
+
+| Command | What it does |
+|---|---|
+| `/handoff` | Use the rules below on this job: check the usage at the start and at every chunk boundary, and stop cleanly near the limit. |
+| `/handoff check` | Read the usage left in this harness once, and say what to do about it: carry on, wait, or hand off. Changes nothing. |
+| `/handoff now` | Stop at the end of this chunk, whatever the usage: save the work, write `HANDOFF.md`, and stop. |
+| `/handoff continue` | Pick the job up from `HANDOFF.md`: check it against git, run its Check commands, then do its Next step. Saying "continue from HANDOFF.md" in Claude, Codex or Gemini does the same. |
+| `/handoff help` | This list. |
+
+`/wave` checks the usage itself between its phases, and writes a short `HANDOFF.md` of its own.
 
 ## Reading the usage
 

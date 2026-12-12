@@ -12,6 +12,8 @@ Skills I've written for Claude Code and Codex, grouped by area. In Codex, type `
 
 `/queue` and `/wave` are manual-only: they run when you type them, never on their own. `/where` is read-only, so it also runs when you ask where a thread stands. `blender-bpy` is reference rules, and loads on its own when a task involves Blender scripting or 3D asset cleanup. `rtx3090-image-to-3d` loads on its own when you ask for a 3D model from an image; it needs the pipeline's server running (`start_server.bat`), and the skill starts it if it is down.
 
+Every skill answers `help`: type `/<skill> help` (for example `/queue help`, `/wave help`, `/handoff help`, `/where help`) to list what it can do. Help starts nothing and changes nothing. In Codex, type `$queue help` and so on.
+
 ## How the two fit together
 
 `/queue` fills a project's work queue, and `/wave` empties it.

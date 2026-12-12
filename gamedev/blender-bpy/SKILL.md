@@ -1,11 +1,30 @@
 ---
 name: blender-bpy
 description: High-performance Blender (bpy / bmesh) scripting rules and 3D asset optimization for game pipelines. Use when writing or reviewing Blender Python scripts (bpy, bmesh, headless `blender -b -P`), cleaning or decimating AI-generated meshes (TRELLIS, Hunyuan3D, SF3D .glb), smooth shading in Blender 4.1+, batch-processing assets in one Blender process, preparing concept images for image-to-3D models, or generating UCX_ convex collision hulls.
+argument-hint: |-
+  <Blender task>   write or review a bpy / bmesh script, or clean a mesh, by these rules
+  help             list what the rules cover; writes no code
 ---
 
 # LLM System Rules: High-Performance Blender (`bpy`) & 3D Asset Optimization
 
 Advanced, non-obvious optimizations for Blender 4.x+ (`bpy`), `bmesh`, and generative 3D conditioning that LLMs typically get wrong by default.
+
+## Help (`/blender-bpy help`)
+
+This skill has no sub-commands. It is a rule set that loads itself when you write or review Blender scripts, or clean AI-generated meshes. `help` as the only word → print this table as-is (a table, not a code block, so long lines wrap inside their column), then stop. Write no code and open no files.
+
+| Section | What it covers |
+|---|---|
+| 1 | Never call `bpy.ops` in a loop. Use `bmesh` and NumPy `foreach_get` / `foreach_set` instead (10x–100x faster), with a vertex-grounding example. |
+| 2 | Keep UV seams and textures when you decimate AI meshes (TRELLIS, Hunyuan3D-2, SF3D `.glb`). |
+| 3 | Blender 4.1+, 4.3+ and 5.x API changes that crash older scripts, such as `use_auto_smooth` and how to smooth-shade now. |
+| 4 | One persistent headless Blender process for a whole batch, instead of starting `blender.exe` for each asset. |
+| 5 | Prepare concept images for image-to-3D models (lighting, framing, foreground fill) so the mesh topology is cleaner. |
+| 6 | `UCX_` collision hulls: when to use several convex hulls instead of one, and the Unity import script that turns them into colliders. |
+| `/blender-bpy help` | This list. |
+
+To use it, describe the task ("clean up this TRELLIS mesh", "batch these 40 props through Blender") and the rules apply. For the whole image-to-3D pipeline, see `rtx3090-image-to-3d`.
 
 ## 1. The Golden Rule of `bpy`: Ban `bpy.ops` in Loops (10x–100x Speedup)
 
