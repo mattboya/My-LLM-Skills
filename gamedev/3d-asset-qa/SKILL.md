@@ -18,6 +18,7 @@ Pairs with:
 - [`gamedev/3d-asset-batch`](../3d-asset-batch) — Phase 1 bulk generator and contact-sheet renderer.
 - [`gamedev/blender-bpy`](../blender-bpy) — mandatory headless Blender performance rules.
 - [`gamedev/rtx3090-image-to-3d`](../rtx3090-image-to-3d) — local RTX 3090 pipeline and output contract.
+- [`gamedev/sculta`](../sculta) — fast modeling of props built from primitives. Only for those props: AI-generated assets stay in Blender (see Step 4).
 
 ---
 
@@ -124,7 +125,11 @@ If `--audit-only` was passed, stop here after printing the table.
    ```bash
    blender -b -P "~/.agents/skills/3d-asset-qa/scripts/repair_batch_assets.py" -- --plan "<abs_output_dir>/repair_plan.json"
    ```
-2. **Custom Procedural / BMesh Surgery (when an asset needs bespoke geometry edits):**
+2. **Props built from primitives (no AI mesh, no texture maps): rebuild them in Sculta.**
+   If the asset in the manifest is a procedural prop (boxes, cylinders, boolean cuts, flat materials), fix its script and rebuild it with [`sculta`](../sculta) §4: a facing fix is a `rot(0, 0, 90)` in the script, the collider is an authored `UCX_` primitive (§4.3), and `--pivot base` with `align_z0(0)` grounds it. Each rebuild takes milliseconds, and its status line must show `WT=ok NM=0 B=0`. Then continue with Step 5.
+   Blender fallback for every one of these steps (Sculta not installed, or the prop needs more than Sculta has): item 1 above, or a custom script under item 3.
+   Do **not** send AI-generated assets (TRELLIS, Hunyuan3D) through Sculta: its `decimate()` drops UVs and textures, `load()` drops normal and metallic-roughness maps, and it cannot hull an existing mesh. They stay on item 1.
+3. **Custom Procedural / BMesh Surgery (when an asset needs bespoke geometry edits):**
    If a procedural Blender asset or hero prop requires custom `bmesh` sculpting, modifier stack adjustments, or concave multi-hull decomposition (`hull_volume / mesh_volume >= 1.35` per `gamedev/blender-bpy/SKILL.md` Section 6), write a custom headless script following all rules in `gamedev/blender-bpy/SKILL.md` (zero `bpy.ops` in loops, NumPy `foreach_get`/`foreach_set`, `set_sharp_from_angle`).
 
 ---
