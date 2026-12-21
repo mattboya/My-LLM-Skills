@@ -10,6 +10,9 @@ Usage: estimate.py <path/to/WORK_QUEUE.md> [--json] [--with ID,ID] [--only ID,ID
        estimate.py <path/to/WORK_QUEUE.md> --fit HOURS [--lean] [--with ID,ID] [--without ID,ID]
                                                             (JSON: the most Ready items one run finishes in HOURS)
        estimate.py --units N [--lean]                       (JSON: a planned run's weekly usage from its unit count: /wave's plan)
+       estimate.py <the wave's .queue.md> --record "DATE PROJECT" --only ID,ID --hours H [--cost LEDGER] [--lean]
+                                                            (adds a finished wave to waves.json; LEDGER is wave-cost.py's *.cost.md)
+       estimate.py --accuracy                               (JSON: how far off the estimates have been, each wave predicted from earlier ones)
        estimate.py --selftest
 Add --codex to any of these to price weekly usage from Codex runs (CODEX_RUN_PCT) instead of Claude's.
 
@@ -27,29 +30,28 @@ Reads every "### " entry under ## Ready, ## Waiting and ## Later (HTML comments 
 - waves: at most MAX_LANES lanes per wave, longest lanes placed first; waves run in sequence;
 - a wave's hours run from typing /wave to its handoff: run_hours() below.
 
-ponytail: run_hours() is fit to the 11 full runs in CALIBRATION (refit 2026-10-20; times from each run's session
-transcript, /wave typed to the wrap-up). Only runs since planning prototypes (2026-10-03 (2)) count: builds got much
-faster, so older runs (09-25 to 10-02, 5-16h) would pull the fit up. Fixed part about 1.8h (planning 0.6-2h, then the
-handoff); the lanes 0.40 of the longest chain. The selftest allows 35%, not 30: same-size runs differ by 2x (10-03 (2):
-1.7h for 4 items; 10-13: 3.5h for 2), and no shape fits every run within 30 (best: 32-33%). fit()'s hours_range shows
-the spread. A /wave plan run gets a firmer number from the planner, who knows the units and lanes.
+The history is waves.json, one line a wave, bad misses included: /wave's handoff adds each Claude run with --record.
+Left out: waves split between two apps (friendslop 2026-10-07 and 2026-11-14) and salesfirst 2026-11-06 (scope not
+recorded). Only runs since planning prototypes (2026-10-03 (2)) count: builds got much faster then.
 
-ponytail: lean_run_hours() is fit to the six lean runs in LEAN_CALIBRATION the same way, within 40%. Lean runs are
-noisier still (11 items took 1.6h on 10-08 and 16 took 3.8h on 10-02), and the chain barely predicts them. Left out:
-friendslop 10-19 (6.4h with 2h of an agent stalled on an approval prompt).
+Every method below was replayed on the 21 full runs after 2026-10-20, each predicted only from the runs before it.
+--accuracy runs that replay on today's history.
 
-ponytail: usage is priced from units, because cost follows the units the planner cuts, not the items: $9-17 a unit on
-every project, while Salesfirst items split into 1.0-2.5 units and other projects' into about 1. unit_dollars() is fit
-to the 16 Claude ledgers in UNIT_CALIBRATION (dollars from wave-cost.py), each within 30%. Full runs curve upward:
-about $60, then $5 a unit plus $0.14 a unit squared, because a big run adds journeys and close-outs and runs under more
-load ($10-12 a unit at 10-27 units, $16-17 at 49-54). A straight line misses the big runs by a third, the costly way.
-The fit stops at 54 full units; past that it is extrapolated. Lean runs are a straight line: $45 + $6.5 a unit.
-- /wave plan: unit_usage() (--units) prices the plan's own unit count.
-- /queue promote: weekly_pct() guesses 1.5 units an item (lean 1.2) and prices that. Item counts predict cost badly
-  (up to 61% off), so promote also gives usage_range(): the lowest and highest actual/estimate across the ledgers.
-  Next step if that range is too wide: learn each project's units per item from its own ledgers.
+- Usage from the queue (promote, summary): usage_dollars() fits dollars to the number of files the items touch, on a log
+  scale, from the whole history at each call. So it learns from every wave, with nothing to refit. Average miss 30%
+  (49% for the old guess of 1.5 units an item). Files beat item count, minutes, spec length and sensitive items, alone or
+  combined. Much of the rest is not in the queue: prototypes that land, reviews that fail.
+- Usage from a plan's units (--units): unit_dollars(), fixed: about $60, then $5 a unit plus $0.14 a unit squared, because
+  a big run adds journeys and close-outs. Average miss 27%; refitting it after each wave, or adding files, did no better.
+  Lean runs are a straight line: $45 + $6.5 a unit; promote guesses 1.2 units an item for them (too few runs to do better).
+- Cheaper models: the history holds what each wave would have cost on the top model (dollars + saved), and discount()
+  takes off the share that the last MIXED_WAVES mixed waves really saved. No mixed wave yet: no discount.
+- Hours: run_hours(), fixed: about 1.8h (planning, handoff) plus 0.40 of the longest chain. Average miss 39%. Correcting it
+  by recent misses did no better. A fit on files gave 36%, too little to give up the chain, which fit and promote need to
+  tell what one more item adds. lean_run_hours() has the same shape and is noisier.
+- Ranges are the middle 80% of past actual/estimate ratios.
 Points are DOLLARS_PER_WEEKLY_POINT, measured once on Matt's plan; another plan needs its own (read /usage before and
-after a run). Re-fit when /wave's handoff reports a miss: it adds every run to these tables and runs the selftest.
+after a run).
 
 ponytail: --codex prices from CODEX_RUN_PCT instead. Codex logs the weekly percent itself, and wave/helpers/
 codex-usage.py reads it for a run. The one data point so far is a paused lean run: 2026-10-07 (friendslop-game,
@@ -59,6 +61,7 @@ lean unit for --units (CODEX_LEAN_UNIT_PCT; full borrows Claude's full/lean rati
 across providers. Re-fit once a finished Codex run's Results give its percent.
 """
 import json
+import math
 import os
 import re
 import sys
@@ -75,81 +78,34 @@ LEAN_ITEMS_PER_H = 7   # the fastest lean pace: 70 items in 7.4h (10-05)
 DOLLARS_PER_WEEKLY_POINT = 29  # wave-cost.py's: measured 2026-10-03 on Opus 5.5 and Matt's plan
 UNIT_DOLLARS = (60, 5.0, 0.14)  # a full run's $ from its units: fixed + per unit + per unit squared (docstring)
 LEAN_UNIT_DOLLARS = (45, 6.5, 0)  # the same for a lean run: a straight line
-UNITS_PER_ITEM = 1.5           # promote's guess at the units the planner cuts an item into (full runs: 1.0-2.5)
-LEAN_UNITS_PER_ITEM = 1.2      # the same for lean runs (0.9-1.5)
+LEAN_UNITS_PER_ITEM = 1.2      # promote's guess at the units the planner cuts an item into on a lean run (0.9-1.5)
 LEAN_USAGE = 0.35              # Codex only: a lean run's share of a full run's usage (modelled, wave/SKILL.md)
 CODEX_RUN_PCT = (0, 7.2)       # (weekly % fixed, weekly % an item) for a full Codex run: one paused lean run (docstring)
 CODEX_LEAN_UNIT_PCT = 54 / 33  # weekly % a lean Codex unit: 2026-10-07 built 33 units for 54%
-UNIT_CALIBRATION = [           # (wave, items, units, $ from its .cost.md ledger, lean)
-    ('2026-10-03 (3) salesfirst', 11, 26, 278, False),
-    ('2026-10-03 friendslop', 9, 10, 121, False),
-    ('2026-10-05 salesfirst', 70, 108, 822, True),
-    ('2026-10-06 salesfirst', 10, 14, 118, True),
-    ('2026-10-08 jsonify', 4, 4, 89, False),
-    ('2026-10-08 soulseek-auto', 10, 11, 105, False),
-    ('2026-10-08 salesfirst', 11, 11, 99, True),
-    ('2026-10-08 (2) salesfirst', 22, 19, 208, True),
-    ('2026-10-09 salesfirst', 10, 12, 132, False),
-    ('2026-10-10 salesfirst', 20, 49, 851, False),
-    ('2026-10-11 salesfirst', 11, 21, 267, False),
-    ('2026-10-13 salesfirst', 2, 2, 64, False),
-    ('2026-10-14 salesfirst', 11, 27, 366, False),
-    ('2026-10-14 (2) salesfirst', 9, 10, 173, False),
-    ('2026-10-19 salesfirst', 32, 54, 898, False),
-    ('2026-10-19 friendslop', 22, 32, 212, True),
-    ('2026-10-23 friendslop', 20, 30, 280, False),
-    ('2026-10-24 friendslop', 25, 44, 581, False),
-    ('2026-10-28 friendslop', 20, 27, 294, False),
-    ('2026-10-29 friendslop', 8, 11, 136, False),
-    ('2026-11-07 friendslop', 28, 48, 698, False),
-    ('2026-11-13 friendslop', 34, 52, 684, False),
-    ('2026-11-14 jankpot', 16, 47, 693, False),
-    ('2026-11-17 salesfirst', 10, 27, 252, False),
-    ('2026-11-17 (2) salesfirst', 15, 37, 529, False),
-    ('2026-11-18 salesfirst', 13, 39, 428, False),
-    ('2026-11-20 friendslop', 25, 69, 589, True),
-    ('2026-12-11 survival', 17, 23, 242, False),
-    ('2026-12-13 salesfirst', 9, 9, 113, False),
-]
+MIXED_WAVES = 3                # discount(): the share saved comes from this many of the newest mixed waves
+WAVES = os.path.join(os.path.dirname(os.path.realpath(__file__)), 'waves.json')
 CODEX = False                  # ponytail: set from --codex in main; a parameter through every caller if it ever matters
 MAX_LANES = 21         # the most lanes a wave has run at once (16 agents at a time)
 MARGIN = 0.8           # /queue fit plans to this share of the window (Matt, 2026-09-30)
 PROMOTE_SLACK_H = 0.25  # /queue promote: the most an item may add to the next wave without an exempt reason
-CALIBRATION = [        # (wave, longest lane h by this script on its .queue.md snapshot (in-scope items only), items, actual h)
-    ('2026-10-03 (2) salesfirst', 1.17, 4, 1.72),
-    ('2026-10-03 (3) salesfirst', 4.83, 11, 4.23),
-    ('2026-10-08 jsonify', 4.17, 4, 4.78),
-    ('2026-10-08 soulseek-auto', 5.83, 10, 3.28),
-    ('2026-10-09 salesfirst', 2.33, 10, 3.47),
-    ('2026-10-10 salesfirst', 15.67, 20, 11.88),
-    ('2026-10-11 salesfirst', 5.5, 11, 4.75),
-    ('2026-10-13 salesfirst', 1.83, 2, 3.48),
-    ('2026-10-14 salesfirst', 18.33, 11, 6.97),
-    ('2026-10-14 (2) salesfirst', 4.83, 9, 5.53),
-    ('2026-10-19 salesfirst', 32.42, 32, 12.73),
-    ('2026-10-23 friendslop', 9.92, 20, 6.4),
-    ('2026-10-24 friendslop', 17.0, 25, 11.35),
-    ('2026-10-28 friendslop', 4.17, 20, 6.68),
-    ('2026-10-29 friendslop', 3.0, 8, 4.5),
-    ('2026-11-02 salesfirst', 19.5, 29, 17.5),
-    ('2026-11-04 friendslop', 4.17, 14, 5.95),
-    ('2026-11-05 friendslop', 3.0, 12, 4.55),
-    ('2026-11-07 friendslop', 17.67, 28, 14.8),
-    ('2026-11-08 salesfirst', 8.58, 14, 4.8),
-    ('2026-11-13 friendslop', 26.33, 34, 10.8),
-    ('2026-11-14 jankpot', 14.67, 16, 11.6),
-    ('2026-11-17 (2) salesfirst', 13.33, 15, 9.02),
-    ('2026-11-18 salesfirst', 6.0, 13, 6.68),
-    ('2026-12-13 salesfirst', 0.75, 9, 3.7),
-]
-LEAN_CALIBRATION = [   # the same shape, for /wave lean runs
-    ('2026-10-02 salesfirst', 6.67, 16, 3.82),
-    ('2026-10-03 salesfirst', 8.33, 12, 2.17),
-    ('2026-10-05 salesfirst', 92.83, 70, 7.43),
-    ('2026-10-06 salesfirst', 11.0, 10, 1.98),
-    ('2026-10-08 salesfirst', 5.5, 11, 1.57),
-    ('2026-10-08 (2) salesfirst', 33.5, 22, 3.83),
-]
+
+
+def read_history(path=WAVES):
+    with open(path, encoding='utf-8') as f:
+        return json.load(f)
+
+
+def write_history(rows, path=WAVES):
+    with open(path + '.tmp', 'w', encoding='utf-8') as f:
+        f.write('[\n' + ',\n'.join(' ' + json.dumps(r, ensure_ascii=False) for r in rows) + '\n]\n')
+    os.replace(path + '.tmp', path)
+
+
+HISTORY = read_history()
+
+
+def past(*fields, lean=False):
+    return [r for r in HISTORY if r['lean'] == lean and all(r[f] is not None for f in fields)]
 
 
 def run_hours(longest_lane_h, items):
@@ -162,12 +118,45 @@ def lean_run_hours(longest_lane_h, items):
     return max(LEAN_PLAN_H + LEAN_LANE_FACTOR * longest_lane_h + LEAN_TAIL_H, items / LEAN_ITEMS_PER_H)
 
 
+def top_dollars(r):
+    """What a wave's tokens cost on the top model alone."""
+    return r['dollars'] + (r['saved'] or 0)
+
+
+def discount(lean=False):
+    got = past('dollars', 'saved', lean=lean)[-MIXED_WAVES:]
+    return sum(r['saved'] for r in got) / sum(top_dollars(r) for r in got) if got else 0.0
+
+
+def files_fit(rows):
+    """Top-model dollars from the files touched: a straight line on log scales, held slightly toward flat (the 0.1).
+    It runs low under about 20 files, the smallest run in the history, so callers floor it with at_least()."""
+    xs, ys = [math.log(r['files'] + 1) for r in rows], [math.log(top_dollars(r)) for r in rows]
+    mx, my = sum(xs) / len(xs), sum(ys) / len(ys)
+    slope = sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / (sum((x - mx) ** 2 for x in xs) + 0.1)
+    return lambda files: math.exp(my + slope * (math.log(files + 1) - mx))
+
+
+def at_least(items):
+    """Planning and handoff cost the same however small the wave, and no plan has cut fewer units than items."""
+    return unit_dollars(items)
+
+
+def usage_dollars(items):
+    """A full run's dollars before it is planned. An item with no Touches counts as the usual number of files."""
+    rows = past('dollars', 'files')
+    usual = sum(r['files'] for r in rows) / sum(r['items'] for r in rows)
+    files = sum(len(i['files']) or usual for i in items)
+    return max(files_fit(rows)(files), at_least(len(items))) * (1 - discount())
+
+
 def weekly_pct(items, lean=False):
-    """One run's share of the weekly usage limit, in percent, before it is planned: items -> guessed units -> dollars."""
+    """One run's share of the weekly usage limit, in percent, before it is planned."""
     if CODEX:
         fixed, per = CODEX_RUN_PCT
-        return (fixed + per * items) * (LEAN_USAGE if lean else 1)
-    return unit_dollars(items * (LEAN_UNITS_PER_ITEM if lean else UNITS_PER_ITEM), lean) / DOLLARS_PER_WEEKLY_POINT
+        return (fixed + per * len(items)) * (LEAN_USAGE if lean else 1)
+    dollars = unit_dollars(len(items) * LEAN_UNITS_PER_ITEM, True) * (1 - discount(True)) if lean else usage_dollars(items)
+    return dollars / DOLLARS_PER_WEEKLY_POINT
 
 
 def unit_dollars(units, lean=False):
@@ -180,19 +169,63 @@ def unit_usage(units, lean=False):
     if CODEX:  # ponytail: one lean Codex run; full borrows Claude's full/lean ratio until a full Codex run is measured
         pct = CODEX_LEAN_UNIT_PCT * units * (1 if lean else unit_dollars(units) / unit_dollars(units, True))
         return {'units': units, 'lean': lean, 'weekly_pct': round(pct, 1), 'usage_basis': usage_basis()}
-    rows = [(u, d) for _, _, u, d, ln in UNIT_CALIBRATION if ln == lean]
-    ratios = [d / unit_dollars(u, lean) for u, d in rows]
-    dollars = unit_dollars(units, lean)
+    lo, hi = spread([top_dollars(r) / unit_dollars(r['units'], lean) for r in past('dollars', 'units', lean=lean)])
+    dollars = unit_dollars(units, lean) * (1 - discount(lean))
     return {'units': units, 'lean': lean, 'dollars': round(dollars),
             'weekly_pct': round(dollars / DOLLARS_PER_WEEKLY_POINT, 1),
-            'weekly_pct_range': [round(dollars * min(ratios) / DOLLARS_PER_WEEKLY_POINT, 1), round(dollars * max(ratios) / DOLLARS_PER_WEEKLY_POINT, 1)],
+            'weekly_pct_range': [round(dollars * lo / DOLLARS_PER_WEEKLY_POINT, 1), round(dollars * hi / DOLLARS_PER_WEEKLY_POINT, 1)],
             'usage_basis': usage_basis()}
 
 
+def spread(ratios):
+    """The middle 80% of past actual/estimate ratios."""
+    r = sorted(ratios)
+    return r[int(0.1 * len(r))], r[min(len(r) - 1, int(0.9 * len(r)))]
+
+
 def usage_range(lean=False):
-    """What weekly_pct() is off by: the lowest and highest actual/estimate across the measured runs."""
-    r = [d / (weekly_pct(n, ln) * DOLLARS_PER_WEEKLY_POINT) for _, n, _, d, ln in UNIT_CALIBRATION if ln == lean]
-    return min(r), max(r)
+    """How far off weekly_pct() has been, each wave estimated from the others."""
+    if lean:
+        return spread([top_dollars(r) / unit_dollars(r['items'] * LEAN_UNITS_PER_ITEM, True) for r in past('dollars', lean=True)])
+    rows = past('dollars', 'files')
+    return spread([top_dollars(r) / max(files_fit([o for o in rows if o is not r])(r['files']), at_least(r['items'])) for r in rows])
+
+
+def hours_range():
+    return spread([r['hours'] / run_hours(r['longest_lane_h'], r['items']) for r in past('hours', 'longest_lane_h')])
+
+
+def accuracy(first=8):
+    """Full Claude runs: each one with at least `first` runs before it, predicted from those alone."""
+    def score(misses):   # each miss as a factor of 1 or more: 1.3 is 30% off, either way
+        return {'waves': len(misses), 'average_miss_pct': round(100 * (math.exp(sum(math.log(m) for m in misses) / len(misses)) - 1)),
+                'worst': f'{max(misses):.1f}x', 'last_5_pct': [round(100 * (m - 1)) for m in misses[-5:]]} if misses else {'waves': 0}
+    off = lambda actual, guess: max(actual / guess, guess / actual)
+    usage, hours = past('dollars', 'files'), past('hours', 'longest_lane_h')
+    return {'usage': score([off(top_dollars(r), max(files_fit(usage[:i])(r['files']), at_least(r['items']))) for i, r in enumerate(usage) if i >= first]),
+            'hours': score([off(r['hours'], run_hours(r['longest_lane_h'], r['items'])) for r in hours[first:]])}
+
+
+def record(text, wave, ids, hours, ledger=None, lean=False, path=WAVES):
+    """Adds a finished wave to the history and says how far off the estimates were."""
+    rows = read_history(path)
+    if any(r['wave'] == wave and r['lean'] == lean for r in rows):
+        raise ValueError(f'{wave} is already recorded')
+    items = [i for i in parse(text) if i['section'] == 'Ready' and not i['human'] and i['id'] in ids]
+    unknown = sorted(set(ids) - {i['id'] for i in items})
+    if unknown or not items:
+        raise ValueError('not an agent item in Ready of that queue file: ' + (', '.join(unknown) or 'no IDs given'))
+    est = plan(items)
+    row = {'wave': wave, 'lean': lean, 'items': len(items), 'files': sum(len(i['files']) for i in items), 'units': None,
+           'longest_lane_h': est['waves'][0]['longest_lane_h'], 'hours': hours, 'dollars': None, 'saved': None}
+    said = f"Estimate for {wave}: {est['lean_hours' if lean else 'hours']}h, took {hours}h"
+    if ledger:
+        with open(ledger, encoding='utf-8') as f:
+            d = json.loads(f.read().split('```json\n')[1].split('\n```')[0])
+        row.update(units=d['units'], dollars=round(d['total']), saved=round(d['saved']) if 'saved' in d else None)
+        said += f"; ${est['lean_weekly_pct' if lean else 'weekly_pct'] * DOLLARS_PER_WEEKLY_POINT:.0f}, cost ${row['dollars']}"
+    write_history(rows + [row], path)
+    return said + '. Recorded: the next estimate uses it.'
 
 
 def usage_basis():
@@ -201,7 +234,6 @@ def usage_basis():
     return 'Claude runs, at $%d a weekly point (another plan reads differently)' % DOLLARS_PER_WEEKLY_POINT
 
 
-RANGE = (min(a / run_hours(h, n) for _, h, n, a in CALIBRATION), max(a / run_hours(h, n) for _, h, n, a in CALIBRATION))
 HOLD = re.compile(r'BLOCKED|🚧|\bon hold\b|\bheld\b|waiting on|waits on|\bhold\b', re.I)
 SIZE = re.compile(r'\((XS|S|M|L|XL)(?:/[SMLX]+)?\s*[·)]')
 # The rubric's rows (SKILL.md, Promote step 7), cheapest first, with the effort each is built at. wave/personas.json says which
@@ -296,8 +328,8 @@ def plan(items):
         out.append({'lanes': len(w), 'items': sum(len(l) for l in w), 'longest_lane_h': round(longest, 2),
                     'hours': round(run_hours(longest, sum(len(l) for l in w)), 2),
                     'lean_hours': round(lean_run_hours(longest, sum(len(l) for l in w)), 2),
-                    'weekly_pct': round(weekly_pct(sum(len(l) for l in w)), 1),
-                    'lean_weekly_pct': round(weekly_pct(sum(len(l) for l in w), lean=True), 1),
+                    'weekly_pct': round(weekly_pct([x for l in w for x in l]), 1),
+                    'lean_weekly_pct': round(weekly_pct([x for l in w for x in l], lean=True), 1),
                     'critical_path': [x['id'] for x in max(w, key=lambda l: sum(x['minutes'] for x in l))]})
     pct, lean_pct = sum(w['weekly_pct'] for w in out), sum(w['lean_weekly_pct'] for w in out)
     return {'items': len(items), 'lanes': len(lanes), 'waves': out, 'hours': round(sum(w['hours'] for w in out), 2),
@@ -312,7 +344,8 @@ def estimate(text, with_ids=(), only=()):
     now = [i for i in agent_work if (i['section'] == 'Ready' or i['id'] in with_ids) and (not only or i['id'] in only)]
     return {'items': items, 'ready_now': plan(now), 'everything': plan(agent_work),
             'misfiled': [i['id'] for i in items if i['section'] == 'Ready' and i['held']],
-            'human': [i['id'] for i in items if i['human']], 'usage_basis': usage_basis()}
+            'human': [i['id'] for i in items if i['human']], 'usage_basis': usage_basis(),
+            'hours_off': [round(100 * (x - 1)) for x in hours_range()]}  # past runs, percent less and more than their estimate
 
 
 def candidates(text):
@@ -355,7 +388,7 @@ def fit(text, window_h, with_ids=(), without_ids=(), lean=False):
     left = [i for i in ready if i not in pick]
     hours, left_hours, all_hours = plan(pick)[key], plan(left)[key], plan(ready)[key]
     return {'mode': 'lean' if lean else 'full', 'window_hours': window_h, 'budget_hours': budget, 'picked': [i['id'] for i in pick], 'hours': hours,
-            'hours_range': None if lean else [round(hours * RANGE[0], 1), round(hours * RANGE[1], 1)], 'over_budget': hours > budget,  # no lean run measured yet
+            'hours_range': None if lean else [round(hours * x, 1) for x in hours_range()], 'over_budget': hours > budget,  # no lean run measured yet
             'looks_blocked': [i['id'] for i in pick if i['held']],
             'left': [i['id'] for i in left], 'left_hours': left_hours, 'everything_fits': not left,
             'all_hours': all_hours, 'split_cost_hours': round(hours + left_hours - all_hours, 2),
@@ -560,14 +593,9 @@ def selftest():
     assert sp['chain'] == ['S-1', 'S-2'] and len(sp['suggestions']) == 1, sp
     g = sp['suggestions'][0]
     assert g['id'] == 'S-2' and g['split_off_files'] == ['src/own1.ts', 'src/own2.ts', 'src/own3.ts'] and g['saves_hours'] == round(LANE_FACTOR * 82.5 / 60, 2), g
-    for name, longest, n, actual in CALIBRATION:  # every past run lands within 35% of what it really took (docstring: why not 30)
-        assert abs(run_hours(longest, n) - actual) / actual <= 0.35, (name, run_hours(longest, n), actual)
-    assert RANGE[0] < 1 < RANGE[1], RANGE
-    for name, longest, n, actual in CALIBRATION:  # a lean run (/wave lean) is always under the full run
-        assert lean_run_hours(longest, n) < run_hours(longest, n), (name, lean_run_hours(longest, n))
+    for longest, n in ((0.75, 9), (4, 4), (18, 11), (32, 32)):  # a lean run (/wave lean) is always under the full run
+        assert lean_run_hours(longest, n) < run_hours(longest, n), (longest, n)
     assert lean_run_hours(10, 5) == LEAN_PLAN_H + LEAN_LANE_FACTOR * 10 + LEAN_TAIL_H and lean_run_hours(1, 44) == 44 / LEAN_ITEMS_PER_H
-    for name, longest, n, actual in LEAN_CALIBRATION:  # every lean run lands within 40% of what it really took
-        assert abs(lean_run_hours(longest, n) - actual) / actual <= 0.40, (name, lean_run_hours(longest, n), actual)
     for p in (e['ready_now'], e['everything'], e2['everything']):
         assert 0 < p['lean_hours'] < p['hours'] and p['lean_hours'] == round(sum(w['lean_hours'] for w in p['waves']), 2), p
     fq = '# Q\n\n## Ready\n' + ''.join([
@@ -648,21 +676,59 @@ def selftest():
     assert [x['id'] for x in po['tasks']] == ['P-1', 'P-4'] and po['wave_effort']['driven_by'] == ['P-4'], po
     assert 0 < e['ready_now']['lean_weekly_pct'] < e['ready_now']['weekly_pct'], e['ready_now']
     assert plan([])['weekly_pct'] == 0 and 'Claude' in estimate('')['usage_basis']
-    global CODEX
+    global CODEX, HISTORY
     CODEX = True  # Codex prices from its own run, never Claude's
-    assert round(weekly_pct(10), 1) == 72.0 and 'Codex' in estimate('')['usage_basis'], weekly_pct(10)
+    assert round(weekly_pct([{'files': []}] * 10), 1) == 72.0 and 'Codex' in estimate('')['usage_basis'], weekly_pct([{'files': []}] * 10)
+    assert unit_usage(33, lean=True)['weekly_pct'] == 54.0 and unit_usage(33)['weekly_pct'] > 54, unit_usage(33)
     CODEX = False
-    for name, n, u, dollars, ln in UNIT_CALIBRATION:  # from its unit count, every ledger lands within 30% of its run's real cost
-        assert abs(unit_dollars(u, ln) - dollars) / dollars <= 0.30, (name, unit_dollars(u, ln), dollars)
-        lo, hi = (weekly_pct(n, ln) * x * DOLLARS_PER_WEEKLY_POINT for x in usage_range(ln))
-        assert lo - 0.5 <= dollars <= hi + 0.5, (name, lo, hi, dollars)  # from its item count, inside promote's range
     big, small = unit_usage(54), unit_usage(10)
     assert big['weekly_pct_range'][0] < big['weekly_pct'] < big['weekly_pct_range'][1], big
     assert big['dollars'] / 54 > small['dollars'] / 10, (big, small)  # a big run costs more a unit: more journeys and close-outs
     assert unit_usage(54, lean=True)['weekly_pct'] < big['weekly_pct']
-    CODEX = True
-    assert unit_usage(33, lean=True)['weekly_pct'] == 54.0 and unit_usage(33)['weekly_pct'] > 54, unit_usage(33)
-    CODEX = False
+
+    # The history teaches the usage estimate each time it is asked: no constant to refit, no wave left out.
+    real = HISTORY
+    keys = {'wave', 'lean', 'items', 'files', 'units', 'longest_lane_h', 'hours', 'dollars', 'saved'}
+    assert all(keys <= set(r) for r in real) and len({(r['wave'], r['lean']) for r in real}) == len(real), 'waves.json has a malformed or repeated wave'
+    past = lambda files, dollars, saved=None, name='w': dict(wave=f'{name}{files}', lean=False, items=files // 5, files=files, units=files // 4, longest_lane_h=4, hours=4.0, dollars=dollars, saved=saved)
+    HISTORY = [past(f, 5 * (f + 1)) for f in (9, 19, 39, 79, 159, 319)]     # $5 a file, exactly
+    group = lambda n: [{'files': [f'{i}.ts' for i in range(n)]}]
+    assert abs(usage_dollars(group(99)) / 500 - 1) < 0.03, usage_dollars(group(99))
+    before = usage_dollars(group(99))
+    HISTORY += [past(f, 15 * (f + 1), name='dear') for f in (49, 99, 199)]
+    assert usage_dollars(group(99)) > 1.2 * before, 'waves that cost three times the estimate raise the next one'
+    HISTORY = [past(f, 5 * (f + 1)) for f in (9, 19, 39, 79, 159, 319)]
+    assert usage_dollars(group(20) + [{'files': []}]) > usage_dollars(group(20)), 'an item with no Touches still costs something'
+    assert usage_dollars([{'files': ['a.ts']}] * 3) == unit_dollars(3), 'a tiny queue still pays for planning and handoff: at least one unit an item'
+    assert unit_usage(20)['dollars'] == round(unit_dollars(20)) and discount(False) == 0, 'no mixed wave measured yet: no discount'
+    HISTORY += [past(f, 4 * (f + 1), 1 * (f + 1), 'mixed') for f in (29, 59, 119, 239)]   # the same work, 20% of it saved by cheaper models
+    assert abs(discount(False) - 0.2) < 0.001 and discount(True) == 0, discount(False)
+    assert abs(usage_dollars(group(99)) / 400 - 1) < 0.03 and unit_usage(20)['dollars'] == round(0.8 * unit_dollars(20)), usage_dollars(group(99))
+    lo, hi = usage_range()
+    assert lo <= 1 <= hi, (lo, hi)
+    a = accuracy()
+    assert a['usage']['waves'] == 2 and a['usage']['average_miss_pct'] < 5 and a['hours']['waves'] == 2, a   # 10 waves, each scored on the 8 or more before it
+    HISTORY = real
+
+    # /wave's handoff records a wave in one call, however far off the estimate was.
+    import tempfile
+    tmp = tempfile.mkdtemp(prefix='estimate-selftest-')
+    store, ledger = os.path.join(tmp, 'waves.json'), os.path.join(tmp, 'w.cost.md')
+    write_history([past(f, 5 * (f + 1)) for f in (9, 19, 39, 79, 159, 319)], store)
+    with open(ledger, 'w', encoding='utf-8') as f:
+        f.write('x\n\n```json\n' + json.dumps({'total': 900.4, 'saved': 99.6, 'units': 7}) + '\n```\n')
+    said = record(q, '2026-12-21 test', ['A-1', 'A-2', 'B-1'], 9.5, ledger, False, store)
+    row = read_history(store)[-1]
+    assert row == {'wave': '2026-12-21 test', 'lean': False, 'items': 3, 'files': 4, 'units': 7, 'longest_lane_h': 1.92, 'hours': 9.5, 'dollars': 900, 'saved': 100}, row
+    assert '$900' in said and '9.5' in said, said
+    assert record(q, '2026-12-22 test', ['A-1'], 2.0, None, True, store) and read_history(store)[-1]['dollars'] is None   # no ledger: hours only
+    for bad in ((['A-1'], '2026-12-21 test'), (['Z-9'], '2026-12-23 test'), ([], '2026-12-23 test')):   # a repeat, an unknown ID, no IDs
+        try:
+            record(q, bad[1], bad[0], 1.0, None, False, store)
+            raise AssertionError(f'record must refuse {bad}')
+        except ValueError:
+            pass
+    assert len(read_history(store)) == 8
     print('selftest ok')
 
 
@@ -674,6 +740,9 @@ if __name__ == '__main__':
         CODEX = '--codex' in sys.argv
         print(json.dumps(unit_usage(int(sys.argv[sys.argv.index('--units') + 1]), '--lean' in sys.argv), indent=1))
         sys.exit(0)
+    if sys.argv[1:] == ['--accuracy']:
+        print(json.dumps(accuracy(), indent=1))
+        sys.exit(0)
     if not sys.argv[1:]:
         print(__doc__)
         sys.exit(2)
@@ -683,6 +752,15 @@ if __name__ == '__main__':
     def ids(flag):
         value = sys.argv[sys.argv.index(flag) + 1:][:1] if flag in sys.argv else []
         return [x.strip() for x in value[0].split(',') if x.strip()] if value and not value[0].startswith('--') else []
+    if '--record' in sys.argv:
+        value = lambda flag: sys.argv[sys.argv.index(flag) + 1] if flag in sys.argv else None
+        if not value('--hours'):
+            sys.exit('estimate.py: --record needs --hours')
+        try:
+            print(record(text, value('--record'), ids('--only'), float(value('--hours')), value('--cost'), '--lean' in sys.argv))
+        except ValueError as err:
+            sys.exit(f'estimate.py: {err}')
+        sys.exit(0)
     if '--fit' in sys.argv:
         try:
             print(json.dumps(fit(text, float(sys.argv[sys.argv.index('--fit') + 1]), ids('--with'), ids('--without'), '--lean' in sys.argv), ensure_ascii=False, indent=1))

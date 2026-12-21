@@ -168,7 +168,7 @@ Print this table as-is (a table, not a code block, so long lines wrap inside the
 
 Read-only: no answers pulled, no writes. The buckets are the queue's own sections, so **Ready is exactly what `/wave` builds**.
 
-1. Run `python3 ~/.agents/skills/queue/estimate.py <queue path> --json`. It sizes each item, groups items into lanes by shared files, prices parallel waves from the calibration in its docstring, and lists Ready items whose status line says they're blocked (`misfiled`). Also run it with `--profile --harness <harness>` for the Ready items' rubric rows, and check them against the rubric in Promote step 7: it flags words, not meaning, so correct any it gets wrong.
+1. Run `python3 ~/.agents/skills/queue/estimate.py <queue path> --json`. It sizes each item, groups items into lanes by shared files, prices parallel waves from past ones (`waves.json`; `hours_off` holds the `<lo>` and `<hi>` below), and lists Ready items whose status line says they're blocked (`misfiled`). Also run it with `--profile --harness <harness>` for the Ready items' rubric rows, and check them against the rubric in Promote step 7: it flags words, not meaning, so correct any it gets wrong.
 2. Reply in chat, in this shape:
 
 ```
@@ -183,7 +183,7 @@ Read-only: no answers pulled, no writes. The buckets are the queue's own section
 **Later**
 - `ID` — <one sentence>
 
-**Time to finish** (typing /wave to handoff; past runs took from 20% less to 35% more)
+**Time to finish** (typing /wave to handoff; past runs took from <lo>% less to <hi>% more)
 - Ready, what /wave builds now (<m> items): <waves> wave(s), about <h>h.
 - Everything in Ready, Waiting and Later (<n> items): <waves> waves, about <h>h.
 - Set the app to <top model> · high for /wave; <mid model> builds <n> of <m>. Per-task detail: /queue promote.
@@ -286,7 +286,7 @@ Sort the whole queue by what users see, so the user can pick a wave by impact. I
    - **Rank only what's unblocked:** skip step 4. Every Waiting entry stays in Waiting. An entry whose dependency is still Waiting is listed in its bucket as `(blocked by <ID>)`, and is left out of the move, the times and the paste lines. Waiting entries that are High or Medium themselves go under `Still waiting`, with what each waits on. The reply ends with `<n> questions skipped: /queue rank again to answer them.`
 4. **Ask in the thread, not on the page.** One AskUserQuestion per entry from step 3, at most 4 a call, with the card Unblock step 2 describes (standing alone in plain words; **A** recommended; the real alternatives; last, `Don't need to decide — promote to Ready`). Apply each answer as step 2's unblock-card rows do (build it, close it, hand it off, part now and part later), and write `Decided YYYY-MM-DD in chat: <label>` in the entry's Notes. A question the open-questions page also asks closes at the next roll (**Open-questions page**, step 3: another settled answer decides it). An entry the user leaves waiting stays in Waiting. In Codex, ask as **In Codex** says.
 5. **Move** every High and Medium entry still in Later (dependencies too) to the end of Ready, High first, then Medium, each bucket in the file's order. Entries already in Ready stay where they are; Waiting entries still waiting never move. Build it all, step 4's answers included, in one safe write (step 4 of **Every run**).
-6. **Time** each set on the live queue, now that its entries are in Ready: `python3 ~/.agents/skills/queue/estimate.py <queue path> --json --only <IDs>` for High (dependencies included), Medium, and High + Medium together. Read `ready_now.hours`, rounded to the nearest half hour. High + Medium is less than the two added up, because the lanes run side by side and planning and handoff are paid once; say so when it is.
+6. **Time** each set on the live queue, now that its entries are in Ready: `python3 ~/.agents/skills/queue/estimate.py <queue path> --json --only <IDs>` for High (dependencies included), Medium, and High + Medium together. Read `ready_now.hours`, rounded to the nearest half hour, and `hours_off` for the reply's `<lo>` and `<hi>`. High + Medium is less than the two added up, because the lanes run side by side and planning and handoff are paid once; say so when it is.
 7. **Reply**, in this shape. Low and Rarely get one line each: the IDs with three to five words apiece. A bucket with nothing in it is left out, and so are its time and paste lines.
 
 ```
@@ -303,7 +303,7 @@ Sort the whole queue by what users see, so the user can pick a wave by impact. I
 **Low**: `ID` <words> · `ID` <words>
 **Rarely**: `ID` <words> · `ID` <words>
 
-**Time to finish** (typing /wave to handoff; past runs took from 20% less to 35% more)
+**Time to finish** (typing /wave to handoff; past runs took from <lo>% less to <hi>% more)
 - High (<n> items): about <h>h
 - Medium (<n> items): about <h>h
 - High + Medium (<n> items): about <h>h <the "less than the sum" note, when it applies>
@@ -339,7 +339,7 @@ Move the Later items that belong in the next wave up to Ready, then report what 
    - `Ready after promote` (what the next /wave builds): one line per Ready item, in Ready order: `` `ID` — <the payoff sentence, as Summary writes it>``. A promoted item ends with `` (promoted: <reason>; adds about <h>h)``;
    - `Not promoted:` the near-misses, one line each: `` `ID` "<the fix in a few words>" (<why: spec incomplete, parked, too long>)``;
    - `Belongs in Waiting:` any Later item that's really blocked, named the same way;
-   - `Next wave: <n> items, about <h>h full (~<w>% of weekly usage, likely <lo>–<hi>%) · about <l>h lean (~<lw>%, likely <llo>–<lhi>%) (was <m>h). For a firmer number before you start: /wave plan.` From the last `--promote` run's `items`, `hours`, `weekly_pct`, `weekly_pct_range`, `lean_hours`, `lean_weekly_pct`, `lean_weekly_pct_range` and `was_hours`. Lean is `/wave lean`: test-first builders and one final check, no reviews. The usage is a range because cost follows the units the planner cuts, and items are only a guess at those; `/wave plan` prices the real units. Add the script's `usage_basis` in brackets after the percents. With `--codex` there is no range yet: leave it out.
+   - `Next wave: <n> items, about <h>h full (~<w>% of weekly usage, likely <lo>–<hi>%) · about <l>h lean (~<lw>%, likely <llo>–<lhi>%) (was <m>h). For a firmer number before you start: /wave plan.` From the last `--promote` run's `items`, `hours`, `weekly_pct`, `weekly_pct_range`, `lean_hours`, `lean_weekly_pct`, `lean_weekly_pct_range` and `was_hours`. Lean is `/wave lean`: test-first builders and one final check, no reviews. The usage is priced from the number of files the items touch, and is a range because reviews and fix rounds are not known yet; `/wave plan` prices the real units. Add the script's `usage_basis` in brackets after the percents. With `--codex` there is no range yet: leave it out.
    - the **Set the app to** block from step 7;
    - the **Could go faster** lines from step 8, when there are any.
 7. **Models for this wave.** Personas pick every agent's model and effort (`~/.agents/skills/wave/personas.md`), so the app setting runs only the planning chat, the questions and the handoff: the top model at high, for any Ready set. What varies is which model builds each task. Run `estimate.py <queue path> --profile --harness <claude | codex | antigravity>` for a first pass per task (`row`, and `model` = the tier that builds that row today), then read each Ready entry and correct the pass where it's wrong, with the reason. It flags words, not meaning, so a label fix on the income page is not "pay math". Rubric, cheapest first:
