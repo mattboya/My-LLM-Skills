@@ -159,7 +159,7 @@ cd productivity/wave && for f in *.check.mjs; do node "$f" || break; done
 ```
 
 ```bash
-python3 productivity/wave/antigravity-host.check.py
+cd productivity/wave && for f in *.check.py; do python3 "$f" || break; done
 ```
 
 ```bash
