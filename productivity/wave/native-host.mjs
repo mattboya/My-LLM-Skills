@@ -32,8 +32,8 @@ export function status(argsPath) {
   const run = runPath(argsPath)
   const jobs = existsSync(join(run, 'jobs')) ? readdirSync(join(run, 'jobs')).filter(f => f.endsWith('.json')).map(f => {
     const jobPath = join(run, 'jobs', f)
-    const { id, label, state, agentId, taskName, phase, effort } = read(jobPath)
-    return { id, label, state, agentId, taskName, phase, effort, jobPath }
+    const { id, label, state, agentId, taskName, phase, model, effort } = read(jobPath)
+    return { id, label, state, agentId, taskName, phase, model, effort, jobPath }
   }) : []
   return { run, ...read(join(run, 'state.json')), jobs }
 }
@@ -126,7 +126,7 @@ export async function serve(scriptPath, argsPath, resume = false) {
       if (job && (job.prompt !== prompt || JSON.stringify(job.schema) !== JSON.stringify(opts.schema))) abort(new Error(`${label}: changed request during resume`))
       if (!job || job.state === 'failed') {
         if (job) appendFileSync(join(run, 'attempts.jsonl'), JSON.stringify({ ...job, archivedAt: new Date().toISOString() }) + '\n')
-        job = { id, label, state: 'ready', prompt, schema: opts.schema, phase: opts.phase, effort: opts.effort }
+        job = { id, label, state: 'ready', prompt, schema: opts.schema, phase: opts.phase, model: opts.model, effort: opts.effort }
         write(path, job)
         log(`${label}: ready for native dispatch`)
         debug(`published ${label} (${id})`)

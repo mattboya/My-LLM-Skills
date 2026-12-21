@@ -28,7 +28,7 @@ writeFileSync(join(T, 'flow.js'), `export const meta = { name: 'check' }
 phase('One')
 const S = { type: 'object', properties: { label: { type: 'string' }, ok: { type: 'boolean' }, nested: { type: 'object', properties: { x: { type: 'string' } } } }, required: ['label', 'ok'] }
 return parallel([
-  () => agent('LABEL=a', { label: 'a', schema: S, effort: 'max', agentType: 'wave-builder' }),
+  () => agent('LABEL=a', { label: 'a', schema: S, effort: 'max', agentType: 'wave-builder', model: 'sol-x' }),
   () => agent('LABEL=fail', { label: 'fail', schema: S }),
   () => agent('LABEL=plain', { label: 'plain' }),
   ...['slow1', 'slow2', 'slow3', 'slow4'].map(l => () => agent('LABEL=' + l, { label: l, effort: 'low' })),
@@ -49,6 +49,7 @@ const c = existsSync(join(T, 'calls.jsonl')) ? calls() : []
 const by = l => c.find(x => x.label === l) || { argv: [], prompt: '' }
 const flag = (x, f) => x.argv.includes(f) ? x.argv[x.argv.indexOf(f) + 1] : undefined
 assert(flag(by('a'), '-c') === 'model_reasoning_effort="xhigh"' && flag(by('slow1'), '-c') === 'model_reasoning_effort="low"' && flag(by('plain'), '-c') === undefined, 'effort max maps to xhigh, others pass through, none sets nothing')
+assert(flag(by('a'), '-m') === 'sol-x' && flag(by('plain'), '-m') === undefined, 'a persona\'s model reaches codex exec; none leaves Codex\'s own')
 const schema = flag(by('a'), '--output-schema') ? JSON.parse(readFileSync(flag(by('a'), '--output-schema'), 'utf8')) : {}
 assert(schema.additionalProperties === false && schema.required.join() === 'label,ok,nested' && schema.properties.nested.additionalProperties === false && schema.properties.nested.required.join() === 'x', 'schemas are made strict, nested objects included')
 assert(by('a').prompt.includes('StructuredOutput') && !by('plain').prompt.includes('StructuredOutput'), 'schema prompts say what "return through StructuredOutput" means')

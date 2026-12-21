@@ -11,29 +11,42 @@ Usage: wave-cost.py --session <id>[,<id>] [--project-dir DIR] [--prev LAST.cost.
 
 Dollars are API list prices (cache reads included), so they compare runs and roles; they are not a bill.
 A role is an agent label's first word (impl, review, journey, plan, handoff...). Per unit = per builder.
+"Saved" prices the cheaper models' tokens at TOP: what personas saved if the top model had used the same tokens.
 """
 import argparse, glob, json, os, re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import datetime, timedelta
 
 # $ per million tokens: input, output, cache read. Cache writes: 1.25x input (5 min), 2x input (1 h).
-PRICES = {'opus-5-5': (4, 20, 0.20), 'sonnet-5-5': (2, 10, 0.20), 'sonnet-5': (2, 10, 0.20), 'fable-5-1': (10, 50, 0.25),
-          'opus-5': (5, 25, 0.50), 'haiku-4-5': (1, 5, 0.10)}
-DOLLARS_PER_WEEKLY_POINT = 29   # measured 2026-10-03 on Opus 5.5; re-measure if the kick-off model changes
+# From platform.claude.com/docs/en/about-claude/pricing, read 2026-12-21. The first key found in a model's id wins, so the
+# longer name comes first. A new model needs a row here: until then it is priced as TOP and the report says so.
+PRICES = {'opus-5-5': (4, 20, 0.20), 'sonnet-5-5': (2, 10, 0.10), 'haiku-5-5': (0.10, 0.50, 0.01), 'fable-5-2': (8, 40, 0.20),
+          'fable-5-1': (10, 50, 0.25), 'fable-5': (10, 50, 1.00), 'opus-5': (5, 25, 0.50), 'sonnet-5': (2, 10, 0.20), 'haiku-4-5': (1, 5, 0.10)}
+LONG_PROMPT = {'haiku-5-5': (100_000, (0.50, 2.50, 0.05))}   # a request whose whole prompt is longer pays these
+TOP = 'opus-5-5'                # the top persona's model (personas.md)
+DOLLARS_PER_WEEKLY_POINT = 29   # measured 2026-10-03 on Opus 5.5 alone; re-measure on a wave that mixes models (personas, since 2026-12-21)
 FLAG_RISE = 0.30                # a role whose $/unit rose more than this...
 FLAG_MIN = 0.50                 # ...and by at least this many dollars a unit gets flagged
                                 # (only between runs of 10+ units: small runs read high per unit, their fixed costs dominate)
+
+
+UNPRICED = set()
 
 
 def ts(s):
     return datetime.fromisoformat(s.replace('Z', '+00:00'))
 
 
-def price(model):
-    for key, p in PRICES.items():
-        if key in (model or ''):
-            return p
-    return PRICES['opus-5-5']
+def dollars(u, key):
+    cc = u.get('cache_creation') or {}
+    w5, w1 = cc.get('ephemeral_5m_input_tokens'), cc.get('ephemeral_1h_input_tokens')
+    if w5 is None and w1 is None:
+        w5, w1 = u.get('cache_creation_input_tokens', 0), 0
+    w5, w1, fresh, read = w5 or 0, w1 or 0, u.get('input_tokens', 0), u.get('cache_read_input_tokens', 0)
+    pin, pout, pread = PRICES[key]
+    if key in LONG_PROMPT and fresh + read + w5 + w1 > LONG_PROMPT[key][0]:
+        pin, pout, pread = LONG_PROMPT[key][1]
+    return (fresh * pin + u.get('output_tokens', 0) * pout + read * pread + w5 * pin * 1.25 + w1 * pin * 2) / 1e6
 
 
 def scan(path):
@@ -48,18 +61,19 @@ def scan(path):
         m = e.get('message') or {}
         if e.get('type') == 'assistant' and isinstance(m, dict) and m.get('usage') and m.get('id'):
             seen[m['id']] = (m['usage'], m.get('model', ''))
-    cost = 0.0
+    cost, saved, ran = 0.0, 0.0, Counter()
     for i, (u, model) in enumerate(seen.values()):
-        pin, pout, pread = price(model)
-        cc = u.get('cache_creation') or {}
-        w5, w1 = cc.get('ephemeral_5m_input_tokens'), cc.get('ephemeral_1h_input_tokens')
-        if w5 is None and w1 is None:
-            w5, w1 = u.get('cache_creation_input_tokens', 0), 0
-        cost += (u.get('input_tokens', 0) * pin + u.get('output_tokens', 0) * pout + u.get('cache_read_input_tokens', 0) * pread
-                 + (w5 or 0) * pin * 1.25 + (w1 or 0) * pin * 2) / 1e6
+        key = next((k for k in PRICES if k in model), None)
+        if key is None and model.startswith('claude-'):
+            UNPRICED.add(model)
+        cost += dollars(u, key or TOP)
+        if key and PRICES[key][1] < PRICES[TOP][1]:
+            saved += dollars(u, TOP) - dollars(u, key)
+        if model.startswith('claude-'):   # not '<synthetic>', the harness's own messages
+            ran[model] += 1
         if i == 0:
             first_ctx = u.get('input_tokens', 0) + u.get('cache_read_input_tokens', 0) + u.get('cache_creation_input_tokens', 0)
-    return {'cost': cost, 'turns': len(seen), 'start': min(times) if times else None, 'end': max(times) if times else None, 'ctx0': first_ctx or 0}
+    return {'cost': cost, 'saved': saved, 'model': ran.most_common(1)[0][0] if ran else '', 'turns': len(seen), 'start': min(times) if times else None, 'end': max(times) if times else None, 'ctx0': first_ctx or 0}
 
 
 def main():
@@ -84,8 +98,14 @@ def main():
         flows[os.path.basename(os.path.dirname(meta))].append(r)
     units = sum(1 for r in agents if r['role'] == 'impl') or 1
     total = main_s['cost'] + sum(r['cost'] for r in agents)
-    roles = defaultdict(lambda: {'n': 0, 'cost': 0.0, 'mins': 0.0, 'turns': 0, 'ctx0': 0})
-    roles['main session'] = {'n': 1, 'cost': main_s['cost'], 'mins': 0.0, 'turns': main_s['turns'], 'ctx0': main_s['ctx0']}
+    saved = sum(r['saved'] for r in mains + agents)
+    tally = lambda: defaultdict(lambda: {'n': 0, 'cost': 0.0})
+    roles = defaultdict(lambda: {'n': 0, 'cost': 0.0, 'mins': 0.0, 'turns': 0, 'ctx0': 0, 'models': tally()})
+    roles['main session'].update({'n': 1, 'cost': main_s['cost'], 'turns': main_s['turns'], 'ctx0': main_s['ctx0']})
+    by_model = tally()
+    for role, r in [('main session', m) for m in mains] + [(r['role'], r) for r in agents]:
+        for t in (roles[role]['models'], by_model):
+            t[r['model']]['n'] += 1; t[r['model']]['cost'] += r['cost']
     for r in agents:
         b = roles[r['role']]
         b['n'] += 1; b['cost'] += r['cost']; b['turns'] += r['turns']; b['ctx0'] += r['ctx0']
@@ -97,6 +117,10 @@ def main():
     out.append(f'**Run cost:** about ${total:.0f} at API list prices (≈ {total / DOLLARS_PER_WEEKLY_POINT:.0f} weekly points), '
           f'{units} units, ${total / units:.1f} a unit, {len(agents)} agents.' +
           (f' Last run: ${prev["perUnit"]:.1f} a unit.' if prev else ''))
+    out.append('By model: ' + ', '.join(f"{m or 'unknown'} ${b['cost']:.0f} ({b['n']})" for m, b in sorted(by_model.items(), key=lambda x: -x[1]['cost'])) + '.' +
+               (f' About ${saved:.0f} ({100 * saved / (total + saved):.0f}%) less than the same tokens on {TOP}.' if saved else ''))
+    if UNPRICED:
+        out.append(f"No price for {', '.join(sorted(UNPRICED))}: counted as {TOP}. Add it to PRICES.")
     out.append('')
     head = '| Role | Agents | $ | Share | $ a unit | Minutes an agent | Turns an agent | Start context (k tokens) |' + (' $ a unit last run |' if prev else '')
     out.append(head)
@@ -130,8 +154,8 @@ def main():
         out.append('**Got dearer since the last run:** ' + '; '.join(flags))
     print('\n'.join(out))
     if a.ledger:
-        numbers = {'session': a.session, 'total': total, 'units': units, 'perUnit': total / units, 'agents': len(agents),
-                   'roles': {k: {'n': b['n'], 'cost': b['cost'], 'perUnit': b['cost'] / units} for k, b in roles.items()}}
+        numbers = {'session': a.session, 'total': total, 'units': units, 'perUnit': total / units, 'agents': len(agents), 'saved': saved,
+                   'roles': {k: {'n': b['n'], 'cost': b['cost'], 'perUnit': b['cost'] / units, 'models': b['models']} for k, b in roles.items()}}
         open(a.ledger, 'w').write('\n'.join(out) + '\n\n```json\n' + json.dumps(numbers, indent=1) + '\n```\n')
 
 

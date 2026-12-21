@@ -53,17 +53,22 @@ async def dispatch(job, agent_id, retry=False):
     with open(job["jobPath"]) as f:
         request = json.load(f)
     schema = request.get("schema") or {"type": "string"}
-    worker = agent(role=job["label"])
-    try:
+    tier = request.get("model")   # a persona's tier (personas.md); none inherits the conversation's model
+    for model in ([tier, None] if tier else [None]):
+        worker = agent(role=job["label"], **({"model": model} if model else {}))
         try:
-            result = await worker(request["prompt"] + (RETRY if retry else "") + RETURN, schema)
-        except Exception:
-            result = await worker(FIX, schema)   # one correction turn, same conversation
-    except Exception as e:
-        log(f"{job['label']}: agent failed: {e}")
-        return tell("fail", ARGS, job["id"], f"Antigravity agent failed: {e}")
-    finally:
-        del worker
+            try:
+                result = await worker(request["prompt"] + (RETRY if retry else "") + RETURN, schema)
+            except Exception:
+                result = await worker(FIX, schema)   # one correction turn, same conversation
+            break
+        except Exception as e:
+            log(f"{job['label']}: agent failed on {model or 'the conversation model'}: {e}")
+            if not model:
+                return tell("fail", ARGS, job["id"], f"Antigravity agent failed: {e}")
+            retry = True   # a tier can be out of quota while the conversation's model is not
+        finally:
+            del worker
     report = os.path.join(REPORTS, job["id"] + ".json")
     with open(report + ".tmp", "w") as f:
         json.dump({"agentId": agent_id, "result": result}, f)

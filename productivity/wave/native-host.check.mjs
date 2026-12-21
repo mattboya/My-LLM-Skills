@@ -53,7 +53,7 @@ try {
 const s = ${JSON.stringify(schema)}
 const results = await parallel([
   () => agent('build A', { label: 'a', phase: 'Lanes', schema: s }),
-  () => agent('build B', { label: 'b', schema: s, effort: 'high' }),
+  () => agent('build B', { label: 'b', schema: s, effort: 'high', model: 'sol-x' }),
 ])
 const review = await agent('review both: ' + JSON.stringify(results), { label: 'review', schema: s })
 return { results, review }
@@ -62,6 +62,9 @@ return { results, review }
   await until(() => existsSync(join(T, 'ordering.native.run', 'state.json')) && status(f.argsPath).jobs.length === 2)
   assert(!job(f.argsPath, 'review'), 'dependent review cannot be dispatched early')
   assert.equal(job(f.argsPath, 'b').effort, 'high')
+  assert.equal(job(f.argsPath, 'b').model, 'sol-x')
+  assert.equal(status(f.argsPath).jobs.find(j => j.label === 'b').model, 'sol-x', 'status shows the model to spawn on')
+  assert.equal(job(f.argsPath, 'a').model, undefined, 'a job with no persona names no model')
   const duplicate = spawnSync(process.execPath, [HOST, 'serve', f.scriptPath, f.argsPath, '--resume'], { encoding: 'utf8' })
   assert.notEqual(duplicate.status, 0)
   assert.match(duplicate.stderr, /already running/)

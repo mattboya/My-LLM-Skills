@@ -4,7 +4,8 @@
 Usage: estimate.py <path/to/WORK_QUEUE.md> [--json] [--with ID,ID] [--only ID,ID]
        estimate.py <path/to/WORK_QUEUE.md> --candidates     (JSON: each Later/Waiting item vs Ready)
        estimate.py <path/to/WORK_QUEUE.md> --promote ID,ID [--exempt ID,ID]  (JSON: which Later items fit the next wave, added in that order)
-       estimate.py <path/to/WORK_QUEUE.md> --profile [--only ID,ID]  (JSON: the model and effort each Ready task needs)
+       estimate.py <path/to/WORK_QUEUE.md> --profile [--harness H] [--only ID,ID]
+                                                            (JSON: each Ready task's rubric row, builder model and effort)
        estimate.py <path/to/WORK_QUEUE.md> --splits         (JSON: Ready tasks on the longest chain that could split to finish sooner)
        estimate.py <path/to/WORK_QUEUE.md> --fit HOURS [--lean] [--with ID,ID] [--without ID,ID]
                                                             (JSON: the most Ready items one run finishes in HOURS)
@@ -58,6 +59,7 @@ lean unit for --units (CODEX_LEAN_UNIT_PCT; full borrows Claude's full/lean rati
 across providers. Re-fit once a finished Codex run's Results give its percent.
 """
 import json
+import os
 import re
 import sys
 
@@ -202,9 +204,10 @@ def usage_basis():
 RANGE = (min(a / run_hours(h, n) for _, h, n, a in CALIBRATION), max(a / run_hours(h, n) for _, h, n, a in CALIBRATION))
 HOLD = re.compile(r'BLOCKED|🚧|\bon hold\b|\bheld\b|waiting on|waits on|\bhold\b', re.I)
 SIZE = re.compile(r'\((XS|S|M|L|XL)(?:/[SMLX]+)?\s*[·)]')
-# Model/effort tiers, cheapest first, as the app's picker names them. Haiku 4.5 is never offered for a wave
-# (adversarial review with revert-proofs needs more, and its 200K context is too small); Fable 5.1 costs 2.5x Opus.
-TIERS = [('Sonnet 5', 'high'), ('Sonnet 5', 'extra'), ('Opus 5.5', 'high'), ('Opus 5.5', 'extra'), ('Opus 5.5', 'max')]
+# The rubric's rows (SKILL.md, Promote step 7), cheapest first, with the effort each is built at. wave/personas.json says which
+# rows the mid model builds; wave/personas.md says which model that is today.
+ROWS = [('small', 'high'), ('specified', 'extra'), ('cross', 'high'), ('sensitive', 'extra'), ('max', 'max')]
+PERSONAS = os.path.join(os.path.dirname(os.path.realpath(__file__)), '..', 'wave', 'personas.json')
 RISK = {  # what a change touches, read from its title, Want and Done when only
     'pay math': r'\b(pay|payout|commission|income|comp[ -]plan|quota|money|currency|pricing)\b',
     'security or privacy': r'\b(auth|login|password|permission|privacy|security|secret)\b',
@@ -388,9 +391,14 @@ def promote(text, order, exempt=()):
             **{k: now[k] for k in ('items', 'lanes', 'hours', 'weekly_pct', 'weekly_pct_range', 'lean_hours', 'lean_weekly_pct', 'lean_weekly_pct_range')}}
 
 
-def profile(text, only=()):
-    """Per Ready task: the least model and effort that should build it, from signals in its entry.
-    The overall pick is the highest tier any task needs, because every agent in a wave runs on one setting."""
+def mid_rows(harness):
+    with open(PERSONAS, encoding='utf-8') as f:
+        return tuple(json.load(f)['mid'].get(harness, ()))
+
+
+def profile(text, only=(), mid=('small', 'specified')):
+    """Per Ready task: its rubric row, from signals in its entry, and the model and effort that build that row.
+    wave_effort is what the wave's reviewers and journeys run at: extra when any task is sensitive."""
     items = [i for i in parse(text) if i['section'] == 'Ready' and not i['human'] and (not only or i['id'] in only)]
     count = {}
     for it in items:
@@ -417,7 +425,8 @@ def profile(text, only=()):
             tier, why = 1, f"multi-file ({len(it['files'])} files), one area"
         else:
             tier, why = 0, f"small and local ({len(it['files'])} files)"
-        lower = {'high': 'medium', 'extra': 'high', 'max': 'extra'}[TIERS[tier][1]]
+        row, effort = ROWS[tier]
+        lower = {'high': 'medium', 'extra': 'high', 'max': 'extra'}[effort]
         why_not_lower = {
             0: 'medium can cut corners on the test-first loop; every wave task must show a failing test first and survive a review that reverts the fix, which needs at least high',
             1: 'several files have to change together; high tends to stop at the first file that passes, and extra keeps checking the others before it commits',
@@ -425,13 +434,13 @@ def profile(text, only=()):
             3: 'high would build it; extra spends more on checking the result, which pays off here because a subtle mistake in ' + ', '.join(risk or ['data or database']) + ' misleads people or loses data without failing a test',
             4: 'extra covers one sensitive area; this is large, cross-cutting and sensitive at once, so it gets the deepest checking',
         }[tier]
-        tasks.append({'id': it['id'], 'model': TIERS[tier][0], 'effort': TIERS[tier][1], 'tier': tier, 'why': why,
+        tasks.append({'id': it['id'], 'row': row, 'model': 'mid' if row in mid else 'top', 'effort': effort, 'why': why,
                       'next_lower': lower, 'why_not_lower': why_not_lower,
                       'size': size, 'files': len(it['files']), 'risk_words': risk, 'migration': migration, 'hot_files': hot})
-    top = max((t['tier'] for t in tasks), default=0)
-    return {'overall': {'model': TIERS[top][0], 'effort': TIERS[top][1],
-                        'driven_by': [t['id'] for t in tasks if t['tier'] == top]},
-            'counts': {f"{m} · {e}": sum(1 for t in tasks if (t['model'], t['effort']) == (m, e)) for m, e in TIERS},
+    risky = [t['id'] for t in tasks if t['row'] in ('sensitive', 'max')]
+    return {'wave_effort': {'effort': 'extra' if risky else 'high', 'driven_by': risky},
+            'built_on': {m: sum(t['model'] == m for t in tasks) for m in ('mid', 'top')},
+            'counts': {r: sum(t['row'] == r for t in tasks) for r, _ in ROWS},
             'tasks': tasks}
 
 
@@ -529,17 +538,20 @@ def selftest():
         '### P-4 — pay math\n- **Layer:** backend\n- **Touches:** app/Pay.php\n- **Want:** the commission rate rounds correctly\n',
         '### P-5 — the risk word appears only in Notes\n- **Layer:** frontend\n- **Touches:** src/g.tsx\n- **Want:** move the button\n- **Notes:** unrelated to the commission bug\n'])
     pr = profile(pq)
-    t = {x['id']: (x['model'], x['effort']) for x in pr['tasks']}
-    assert t == {'P-1': ('Sonnet 5', 'high'), 'P-2': ('Sonnet 5', 'extra'), 'P-3': ('Opus 5.5', 'high'),
-                 'P-4': ('Opus 5.5', 'extra'), 'P-5': ('Sonnet 5', 'high')}, t
-    assert pr['overall'] == {'model': 'Opus 5.5', 'effort': 'extra', 'driven_by': ['P-4']}, pr['overall']
+    t = {x['id']: (x['row'], x['model'], x['effort']) for x in pr['tasks']}
+    assert t == {'P-1': ('small', 'mid', 'high'), 'P-2': ('specified', 'mid', 'extra'), 'P-3': ('cross', 'top', 'high'),
+                 'P-4': ('sensitive', 'top', 'extra'), 'P-5': ('small', 'mid', 'high')}, t
+    assert pr['wave_effort'] == {'effort': 'extra', 'driven_by': ['P-4']} and pr['built_on'] == {'mid': 3, 'top': 2}, pr
+    assert pr['counts'] == {'small': 2, 'specified': 1, 'cross': 1, 'sensitive': 1, 'max': 0}, pr['counts']
+    assert [x['model'] for x in profile(pq, mid=('specified',))['tasks']] == ['top', 'mid', 'top', 'top', 'top']  # a row personas.py moved back up
+    assert set(mid_rows('claude')) <= {'small', 'specified', 'cross'} and mid_rows('no-such-harness') == ()
     lows = {x['id']: x['next_lower'] for x in pr['tasks']}
     assert lows == {'P-1': 'medium', 'P-2': 'high', 'P-3': 'medium', 'P-4': 'high', 'P-5': 'medium'}, lows
     assert all(x['why_not_lower'] for x in pr['tasks'])
     bg = profile('# Q\n\n## Ready\n### R-1 — greeting timing\n- **Touches:** app/Activities/LindaChatActivities.php\n- **Want:** greet once\n')
     assert bg['tasks'][0]['effort'] == 'extra' and 'background jobs' in bg['tasks'][0]['why'], bg['tasks']
     only_small = profile('# Q\n\n## Ready\n### Q-1 — tweak\n- **Touches:** src/a.tsx\n- **Want:** x\n')
-    assert only_small['overall']['model'] == 'Sonnet 5' and only_small['overall']['effort'] == 'high'
+    assert only_small['wave_effort'] == {'effort': 'high', 'driven_by': []} and only_small['built_on'] == {'mid': 1, 'top': 0}, only_small
     sq = '# Q\n\n## Ready\n' + ''.join([
         '### S-1 — first\n- **Touches:** src/shared.ts\n- **Want:** x (L · risk 2)\n',
         '### S-2 — second, half its files are its own\n- **Touches:** src/shared.ts, src/own1.ts, src/own2.ts, src/own3.ts\n- **Want:** y (L · risk 2)\n',
@@ -633,7 +645,7 @@ def selftest():
         except ValueError:
             pass
     po = profile(pq, only=['P-1', 'P-4'])
-    assert [x['id'] for x in po['tasks']] == ['P-1', 'P-4'] and po['overall']['driven_by'] == ['P-4'], po
+    assert [x['id'] for x in po['tasks']] == ['P-1', 'P-4'] and po['wave_effort']['driven_by'] == ['P-4'], po
     assert 0 < e['ready_now']['lean_weekly_pct'] < e['ready_now']['weekly_pct'], e['ready_now']
     assert plan([])['weekly_pct'] == 0 and 'Claude' in estimate('')['usage_basis']
     global CODEX
@@ -684,7 +696,8 @@ if __name__ == '__main__':
             sys.exit(f'estimate.py: {err}')
         sys.exit(0)
     if '--profile' in sys.argv:
-        print(json.dumps(profile(text, ids('--only')), ensure_ascii=False, indent=1))
+        harness = (ids('--harness') or ['codex' if CODEX else 'claude'])[0]
+        print(json.dumps(profile(text, ids('--only'), mid_rows(harness)), ensure_ascii=False, indent=1))
         sys.exit(0)
     if '--splits' in sys.argv:
         print(json.dumps(splits(text), ensure_ascii=False, indent=1))

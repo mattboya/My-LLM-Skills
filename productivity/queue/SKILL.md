@@ -7,8 +7,8 @@ argument-hint: |-
   fit <7h | 11:30pm> [lean]   the most Ready items one /wave (or /wave lean) run finishes in that window
   quick [3h]   pull small fixes that share nothing (bundle bullets too) into Ready for one /wave lean run
   rank       bucket the whole queue by user impact (high / medium / low / rarely), time each bucket, hand you /wave auto lines
-  promote    move Later items into Ready; recommends the model and effort
-  effort     the model and effort to kick off /wave with, for Ready as it stands
+  promote    move Later items into Ready; shows which model builds each
+  effort     which model builds each Ready item, and the app setting for /wave
   unblock    put the Waiting items on the open-questions page
   questions  rebuild the open-questions page: every open question on one page
   answers    apply answers from the page, a paste, or chat
@@ -27,7 +27,7 @@ Claude Code and Codex share this skill (`~/.agents/skills/queue`). In Codex, the
 - **AskUserQuestion** → one message: numbered questions, lettered options, the recommended option first and marked `(recommended)`. Then wait for the reply.
 - **Rolling the open-questions page:** there is no Artifact tool. Build the page as **Open-questions page** says, skip the publish and every ArtifactData call, and save it beside the queue as `open-questions.page.html`, overwritten by each roll. List that path under `## Awaiting answers`. Opened in a browser, the page runs in local mode: people pick, press **Copy my answers** and send the text back, and `$queue answers <pasted>` applies it. Tell the user to open the file and share it. Skip the share-level line in Unblock step 5.
 - **Pulling answers** (step 2): only pasted answers exist. Save them as step 2 says, under `work-queue-backups/claude-pages/<page file stem>/`. A page listed by claude.ai url can't be read from Codex: report it and leave it listed for a Claude session.
-- **Kick-off setting** (Promote step 7): keep the rubric's rows but name the effort only, as Codex's `model_reasoning_effort` on the model Codex is set to: high → `high`, extra or max → `xhigh`. The rubric and `estimate.py`'s hours were measured on Claude waves; say so in the reply.
+- **Models for this wave** (Promote step 7): pass `--harness codex`, and name the exact models `python3 ~/.agents/skills/wave/personas.py args --harness codex` prints. Extra is Codex's `xhigh`. The rubric and `estimate.py`'s hours were measured on Claude waves; say so in the reply.
 - **Weekly usage** (Promote step 6): pass `--codex` to every `estimate.py` call, so the percents are priced from Codex's own runs. A Codex plan's week holds far less wave work than Claude's.
 
 ## In Antigravity
@@ -35,7 +35,7 @@ Claude Code and Codex share this skill (`~/.agents/skills/queue`). In Codex, the
 Antigravity loads this skill from `~/.gemini/config/skills/queue`. Follow **In Codex** above, with these changes:
 - The user types `/queue …`. Keep `/queue` and `/wave` as written.
 - **Weekly usage** comes from Claude and Codex runs and doesn't apply here: give the hours only, leave out the usage percents, and say why.
-- **Kick-off setting** (Promote step 7, and the Fit and Quick lines that use it): run `python3 ~/.gemini/config/skills/queue/agy-models.py`. It lists the Gemini models this account can pick and the quota left. Recommend only a listed model, by its picker label: the level in brackets is the effort. Rubric rows map to: small and local → the Flash model (High); well specified → the newest non-Flash Gemini (Medium); cross-cutting, sensitive and max → the newest non-Flash Gemini (High). Max-row tasks count toward the kick-off here, because Antigravity can't raise one unit's effort. The last column compares the next level down (High → Medium). Lean line: one row up, capped at the newest non-Flash Gemini (High). Say "pick it in Antigravity's model picker", add `Gemini quota: <n>% left, refills <time>` under the block, and say the rubric was measured on Claude waves.
+- **Models for this wave** (Promote step 7, and the Fit and Quick lines that use it): pass `--harness antigravity`, and run `python3 ~/.gemini/config/skills/queue/agy-models.py`. It lists the Gemini models this account can pick and the quota left. The app setting is the newest non-Flash Gemini on that list at (High), by its picker label, because every top persona runs on it. Mid tasks are built on the `pro` tier. Antigravity has no per-agent effort, so leave out the efforts and the last column. Say "pick it in Antigravity's model picker", add `Gemini quota: <n>% left, refills <time>` under the block, and say the rubric was measured on Claude waves.
 
 ## Input
 
@@ -50,7 +50,7 @@ Antigravity loads this skill from `~/.gemini/config/skills/queue`. Follow **In C
 - `quick [window]` → step 1, then the **Quick** section below.
 - `rank` → steps 1 and 2, then the **Rank** section below. It writes: it offers to settle the Waiting items that matter (or to skip them), and moves the High and Medium Later items into Ready.
 - `promote` → steps 1 and 2, then the **Promote** section below. Write what step 2 settles first (step 4's safe write; steps 3–4 for a follow-up it queues), so Promote reads current entries.
-- `effort` → find the queue (step 1, without its structural edits), then Promote step 7 (**Kick-off setting**) on Ready as it stands. It reads; it writes nothing. Reply with step 7's block without its `Per task:` table: the Kick off with, Needed by, Cheaper option and Lean lines only. Name each ID once: when the Cheaper option's waiting IDs or the Risky lean IDs are the Needed by IDs, write "the same tasks". Empty Ready → one line: `Ready is empty. /queue promote fills it.`
+- `effort` → find the queue (step 1, without its structural edits), then Promote step 7 (**Models for this wave**) on Ready as it stands. It reads; it writes nothing. Reply with step 7's block without its `Per task:` table. Name each ID once: when the Risky lean IDs are the extra or max IDs, write "the same tasks". Empty Ready → one line: `Ready is empty. /queue promote fills it.`
 - `unblock` → steps 1 and 2, then the **Unblock** section below.
 
 ## Every run, in order
@@ -151,8 +151,8 @@ Print this table as-is (a table, not a code block, so long lines wrap inside the
 | `/queue fit <window> lean` | The same for a /wave lean run (test-first builders, one final check, no reviews). |
 | `/queue quick [3h \| 11:30pm]` | Pull small fixes that share nothing (including single bullets from follow-up lists) to the end of Ready, and hand you the /wave lean line. |
 | `/queue rank` | Bucket the whole queue by what users see (high / medium / low / rarely), say how many Waiting items block the top two buckets and settle them with click-to-answer questions (or rank only what's unblocked), move the top two buckets into Ready, and give the time for each and the `/wave auto` lines to paste. |
-| `/queue promote` | Move Later items that fit the next wave into Ready, list what that wave builds (one sentence each), and the model and effort to kick off /wave with. |
-| `/queue effort` | The model and effort to kick off /wave with, for Ready as it stands. Changes nothing. |
+| `/queue promote` | Move Later items that fit the next wave into Ready, list what that wave builds (one sentence each), and the model that builds each. |
+| `/queue effort` | Which model builds each Ready item, and the app setting for /wave. Changes nothing. |
 | `/queue unblock` | Put the Waiting items on the open-questions page; answers move them to Ready. |
 | `/queue questions` | Rebuild the open-questions page: one page, one link, every open question. It re-checks each one and lists what closed without you, and why. |
 | `/queue answers` | Apply answers from the page, a paste, or chat (every /queue also does this first). |
@@ -168,7 +168,7 @@ Print this table as-is (a table, not a code block, so long lines wrap inside the
 
 Read-only: no answers pulled, no writes. The buckets are the queue's own sections, so **Ready is exactly what `/wave` builds**.
 
-1. Run `python3 ~/.agents/skills/queue/estimate.py <queue path> --json`. It sizes each item, groups items into lanes by shared files, prices parallel waves from the calibration in its docstring, and lists Ready items whose status line says they're blocked (`misfiled`). Also run it with `--profile` for the Ready items' model and effort, and check the tasks it puts at the top setting against the rubric in Promote step 7: it flags words, not meaning, so correct any it gets wrong.
+1. Run `python3 ~/.agents/skills/queue/estimate.py <queue path> --json`. It sizes each item, groups items into lanes by shared files, prices parallel waves from the calibration in its docstring, and lists Ready items whose status line says they're blocked (`misfiled`). Also run it with `--profile --harness <harness>` for the Ready items' rubric rows, and check them against the rubric in Promote step 7: it flags words, not meaning, so correct any it gets wrong.
 2. Reply in chat, in this shape:
 
 ```
@@ -186,7 +186,7 @@ Read-only: no answers pulled, no writes. The buckets are the queue's own section
 **Time to finish** (typing /wave to handoff; past runs took from 20% less to 35% more)
 - Ready, what /wave builds now (<m> items): <waves> wave(s), about <h>h.
 - Everything in Ready, Waiting and Later (<n> items): <waves> waves, about <h>h.
-- Kick off with: <model> · <effort>, needed by <IDs> (<the shortest reason>). Per-task detail: /queue promote.
+- Set the app to <top model> · high for /wave; <mid model> builds <n> of <m>. Per-task detail: /queue promote.
 ```
 
 3. Only if something is filed wrong, one last line: `Check: <ID> looks blocked but sits in Ready; <ID> looks unblocked but sits in Waiting.` Use the script's `misfiled` list and your own reading of the entries and memory. Never move anything from here.
@@ -207,18 +207,18 @@ Read-only: no answers pulled, no writes. It picks the most Ready items one `/wav
    - **The user's own calls:** a note saying the user wants items shipped in one wave. Don't enforce it; say so in a line, since this fit request is the newer call.
 
    `--with` and `--without` take comma-separated IDs exactly as the `###` headings write them, and carry over between re-runs. Repeat until the pick stops changing: a re-run can pick new items, and they get the same read. Also check for a wave doc beside the queue at `**Status:** RUNNING`: plain `/wave` resumes that run instead of starting this one, so say so.
-4. Run `estimate.py <queue path> --profile --only <picked IDs, comma-separated>` and correct it with the rubric in Promote step 7: the setting for this run alone.
+4. Run `estimate.py <queue path> --profile --harness <harness> --only <picked IDs, comma-separated>` and correct it with the rubric in Promote step 7: the models for this run alone.
 5. **Reply** in chat. Hours to one decimal, from the script's numbers; `<window>` is the user's own words (`7h`, `by 11:30pm`), plus the hours when they gave a clock time; `<m>` = picked + left. When `<hi>` is past the window, end the first line with `; the slowest past run would end about <hi − window>h late`.
 
 ```
 **Fits in <window>** (planned to <budget>h, 80% of it): <n> of <m> Ready items, about <h>h; past runs with this estimate took <lo>–<hi>h.
 Paste: `/wave <ID>, <ID>, …`
-Set first: <model> · <effort>, needed by <IDs> (<the shortest reason>).
+Set first: <top model> · high; <mid model> builds <n> of the <m> picked.
 Left in Ready: <k> items, about <h>h as one run → plain `/wave` afterwards, or `/queue fit` again.
 Splitting costs about <split_cost_hours>h overall: this run plus the rest take <hours + left_hours>h, against <all_hours>h for all of Ready as one run, because each run pays its own planning, cross-checks and handoff.
 ```
 
-Lean (`mode` is `lean`): the first line says `**Fits in <window>, lean**` and ends `; a model, no lean run measured yet` instead of the past-runs range; Paste is `/wave lean <ID>, …`; Set first uses the lean line from Promote step 7; the split and nothing-fits lines say "planning and handoff" instead of "planning, cross-checks and handoff".
+Lean (`mode` is `lean`): the first line says `**Fits in <window>, lean**` and ends `; a model, no lean run measured yet` instead of the past-runs range; Paste is `/wave lean <ID>, …`; Set first counts each task one row up, as Promote step 7's lean line says; the split and nothing-fits lines say "planning and handoff" instead of "planning, cross-checks and handoff".
 
 When `split_cost_hours` is 0 or less (all of Ready would need more than one run anyway), the last line is `Splitting costs no extra time here.`
 
@@ -240,7 +240,7 @@ Pull small fixes that share nothing with each other into Ready, so one `/wave le
    Order: real user-facing wrongs first (data saved wrong, wrong numbers, accessibility, broken flows, text on screen that looks broken), then the rest. Within each group, keep the file's order.
 3. **Spec each candidate from the code,** in that order, as step 3 does (read-only subagents in parallel, one per area, about ten at a time): does it still happen; Touches (real paths, test files included); Evidence (`file:line`); Done when (a test that goes red first).
    - **Already fixed:** delete a bullet from its bundle and name the commit or `file:line` in the reply; a standalone entry is reported only.
-   - **Keep it only when** it still happens, touches two source files or fewer plus their tests, needs no database change, needs no other entry built first, needs no decision the code can't settle, and sits below the extra row of the rubric in Promote step 7. The extra and max rows (pay math, security, privacy, data, background jobs, what Linda says) are *risky lean*: they stay where they are for a reviewed `/wave`, and the reply lists them.
+   - **Keep it only when** it still happens, touches two source files or fewer plus their tests, needs no database change, needs no other entry built first, needs no decision the code can't settle, and sits below the `sensitive` row of the rubric in Promote step 7. The `sensitive` and `max` rows (pay math, security, privacy, data, background jobs, what Linda says) are *risky lean*: they stay where they are for a reviewed `/wave`, and the reply lists them.
 4. **Share nothing.** Two picks may not share a file (tests included), a screen (the same page or panel), or behaviour (a value, setting, record, job or AI tool one changes and the other reads). Trace it: file lists miss behaviour. On a clash keep the one higher in step 2's order; the other waits for the next quick run.
 5. **Stop** at 21 picks (one wave's lanes) or when candidates run out.
 6. **Build the new queue** in the scratchpad (step 4's safe write, steps 1–3):
@@ -248,7 +248,7 @@ Pull small fixes that share nothing with each other into Ready, so one `/wave le
    - a picked bullet becomes its own entry at the end of Ready, in the queue's entry template and pick order, with an ID as step 4 assigns it (above the highest number used). Its Notes carry the bundle's ticket references and `Quick win, picked YYYY-MM-DD; taken out of <bundle ID>.` Delete the bullet from its bundle; a bundle left empty is deleted and named in the reply;
    - moved and new entries alike go to the end of Ready in pick order, and new IDs are given in that order; nothing else in Ready moves.
 7. **Time it** on that scratch copy: `python3 ~/.agents/skills/queue/estimate.py <scratch copy> --fit <hours, or 99 with no window> --lean --without <every Ready ID that isn't a pick>`. A pick missing from its `picked` list doesn't fit the window: take it back out of the scratch copy (a bullet returns to its bundle) and re-run until every pick is in `picked`. Nothing fits → reply as Fit's nothing-picked lines say, write nothing, and stop.
-8. **Write** it (step 4's safe write, steps 4–5: `cmp`, then `cp`), then run `estimate.py <queue path> --profile --only <picked IDs>` for the Lean line (Promote step 7), applied to the picks only.
+8. **Write** it (step 4's safe write, steps 4–5: `cmp`, then `cp`), then run `estimate.py <queue path> --profile --harness <harness> --only <picked IDs>` for the picks' rows, each taken one row up (Promote step 7's lean line).
 9. **Reply:**
 
 ```
@@ -258,7 +258,7 @@ Added to Ready:
 Left behind: `<bundle or ID>` "<the fix in a few words>" (risky lean | needs a call | shares <what> with <pick> | too big | needs a database change | needs <ID> first | doesn't fit)
 Already fixed: `<bundle>` "<the fix in a few words>" (<commit or file:line>), deleted from the bundle.
 Paste: `/wave lean <ID>, <ID>, …`
-Set first: <the Lean line's model · effort>.
+Set first: <top model> · high; <mid model> builds <n> of the <m> picked.
 ```
 
 The paste line lists the picks in Ready order. Left behind names candidates only (step 2's skips aren't listed). When a wave doc says `RUNNING`, add `A wave is running: paste the line after it hands off.` Nothing picked → `No quick wins right now.` plus the Left behind lines.
@@ -340,34 +340,34 @@ Move the Later items that belong in the next wave up to Ready, then report what 
    - `Not promoted:` the near-misses, one line each: `` `ID` "<the fix in a few words>" (<why: spec incomplete, parked, too long>)``;
    - `Belongs in Waiting:` any Later item that's really blocked, named the same way;
    - `Next wave: <n> items, about <h>h full (~<w>% of weekly usage, likely <lo>–<hi>%) · about <l>h lean (~<lw>%, likely <llo>–<lhi>%) (was <m>h). For a firmer number before you start: /wave plan.` From the last `--promote` run's `items`, `hours`, `weekly_pct`, `weekly_pct_range`, `lean_hours`, `lean_weekly_pct`, `lean_weekly_pct_range` and `was_hours`. Lean is `/wave lean`: test-first builders and one final check, no reviews. The usage is a range because cost follows the units the planner cuts, and items are only a guess at those; `/wave plan` prices the real units. Add the script's `usage_basis` in brackets after the percents. With `--codex` there is no range yet: leave it out.
-   - the **Kick off with** block from step 7;
+   - the **Set the app to** block from step 7;
    - the **Could go faster** lines from step 8, when there are any.
-7. **Kick-off setting.** Every agent in a wave runs on the model the chat is set to when `/wave` starts, and on its effort unless the plan gives a unit its own (since 2026-10-03), so recommend the one setting that covers every Ready task below the max row (after the moves above). Max-row tasks don't raise it: /wave runs those units at max on their own, so name them in Needed by as "max per unit". Run `estimate.py <queue path> --profile` for a first pass per task, then read each Ready entry and correct the pass where it's wrong, with the reason. It flags words, not meaning, so a label fix on the income page is not "pay math". Rubric, cheapest first:
+7. **Models for this wave.** Personas pick every agent's model and effort (`~/.agents/skills/wave/personas.md`), so the app setting runs only the planning chat, the questions and the handoff: the top model at high, for any Ready set. What varies is which model builds each task. Run `estimate.py <queue path> --profile --harness <claude | codex | antigravity>` for a first pass per task (`row`, and `model` = the tier that builds that row today), then read each Ready entry and correct the pass where it's wrong, with the reason. It flags words, not meaning, so a label fix on the income page is not "pay math". Rubric, cheapest first:
 
-| Setting (as the app shows it) | A task needs it when |
-|---|---|
-| Sonnet 5 · high | Small and local: a few files in one area, a clear test, nothing sensitive. |
-| Sonnet 5 · extra | Well specified, several files in one area, nothing sensitive. |
-| Opus 5.5 · high | Cross-cutting (frontend and backend, many files, busy shared files), subtle timing or state, or design judgment left to the builder. |
-| Opus 5.5 · extra | The change itself touches pay math, security or privacy, data (deletion, migrations, integrity), background jobs, or what Linda says and her tools. A one-line wording change to such text is Opus 5.5 · high. |
-| Opus 5.5 · max | Large (L), sensitive (the extra row) and cross-cutting (the high row's meaning), where a subtle mistake would mislead users about their pay or lose data. Only a reviewer who read the entry assigns this. |
+| Row | Effort | A task is in it when |
+|---|---|---|
+| `small` | high | Small and local: a few files in one area, a clear test, nothing sensitive. |
+| `specified` | extra | Well specified, several files in one area, nothing sensitive. |
+| `cross` | high | Cross-cutting (frontend and backend, many files, busy shared files), subtle timing or state, or design judgment left to the builder. |
+| `sensitive` | extra | The change itself touches pay math, security or privacy, data (deletion, migrations, integrity), background jobs, or what Linda says and her tools. A one-line wording change to such text is `cross`. |
+| `max` | max | Large (L), sensitive and cross-cutting at once, where a subtle mistake would mislead users about their pay or lose data. Only a reviewer who read the entry assigns this. |
 
-Never recommend Haiku 4.5: the reviews must reproduce and revert-prove, and its context is too small for a wave. Never recommend Fable 5.1: it costs 2.5× Opus 5.5, and it's warranted only if an Opus wave already failed on that task. Reply block:
+`sensitive` and `max` always build on the top model. The other rows build where `personas.py` says the evidence supports; it moves them, never this step. Name models as the app shows them, from personas.md's tier table. Reply block:
 
 ```
-**Kick off with: <model> · <effort>**. Set both in the app before /wave; the planning chat and every agent use it.
-Needed by: <IDs at that setting> — <the shortest reason>.
+**Set the app to <top model> · high** before /wave. It runs the planning chat; each agent's model comes from its persona.
+<mid model> builds <n> of <m>: <IDs>.
+<top model> builds the rest; at extra or max: <IDs> — <the shortest reason>.
 Per task:
-| Task | Needs | Why | Why not <one effort lower> |
-|---|---|---|---|
-| `ID` | <model> · <effort> | <why, a few words> | <what the next effort down, same model, would risk on this task> |
-Cheaper option: <the next setting down> would cover <n> of <m> tasks; <IDs> would have to wait for a later wave.
-Lean (/wave lean): <model> · <effort>. Risky lean: <IDs> — <the shortest reason>; build them with plain /wave if you can.
+| Task | Row | Built on | Why | Why not <one effort lower> |
+|---|---|---|---|---|
+| `ID` | <row> | <model> · <effort> | <why, a few words> | <what the next effort down, same model, would risk on this task> |
+Lean (/wave lean): each task is built one row up. Risky lean: <IDs> — <the shortest reason>; build them with plain /wave if you can.
 ```
 
-**Lean line.** No one reviews a lean build, so the builder's setting is the only check: move each task up one row of the rubric (Sonnet 5 · high → Sonnet 5 · extra → Opus 5.5 · high → Opus 5.5 · extra), capped at Opus 5.5 · extra, and recommend the highest. Never recommend max as a lean run's kick-off; a max-row task's builder runs at max on its own. *Risky lean* lists every task in the extra or max rows (pay math, security, privacy, data, background jobs, what Linda says): with no reviewer, a mistake there reaches users unseen. Leave the line out when every Ready task is in a lower row.
+**Lean line.** No one reviews a lean build, so the builder is the only check: the runner builds each task one row up (`small` as `specified`, `specified` as `cross`, `cross` as `sensitive`). *Risky lean* lists every `sensitive` and `max` task (pay math, security, privacy, data, background jobs, what Linda says): with no reviewer, a mistake there reaches users unseen. Leave the line out when every Ready task is in a lower row.
 
-The last column compares the same model one effort level lower (high → medium, extra → high, max → extra). Say what that level would risk on this task specifically, in one or two short sentences (about 40 words at most); the script's `why_not_lower` is a starting sentence, so sharpen it from the entry. When you correct the script's first pass, say so in the Why cell ("raised from …" / "lowered from …" and why). A sensitive change still gets its row when the feature is switched off: the flag gets turned on later. `<n>` counts every task at or below that setting. Hours in the promote reply use one decimal.
+The last column compares the same model one effort level lower (high → medium, extra → high, max → extra). Say what that level would risk on this task specifically, in one or two short sentences (about 40 words at most); the script's `why_not_lower` is a starting sentence, so sharpen it from the entry. When you correct the script's first pass, say so in the Why cell ("raised from …" / "lowered from …" and why). A sensitive change still gets its row when the feature is switched off: the flag gets turned on later. Hours in the promote reply use one decimal.
 
 8. **Could go faster.** A wave finishes when its longest chain does. Tasks that share files run one after another, so splitting a task only helps when a part of it touches none of the chain's other files. Run `estimate.py <queue path> --splits`: it lists tasks on the longest chain whose own files could become a separate task, and the time that would save. The script splits by file, not by work, so read each candidate: suggest a split only when that part can be built and tested on its own, and doesn't need the rest of the task to land first. Savings don't add up (one split reshapes the chain), so offer at most two, biggest first:
 

@@ -11,22 +11,26 @@ const JOURNEY_FINDINGS = { J1: [find('J1-low', 'low', 'a.ts'), find('J1-high', '
 const rem = (title, severity, productCall) => ({ title, detail: 'd', severity, productCall })
 const flake = test => ({ test, file: 'e2e/pill.spec.ts', runs: 'failed 1 of 4', whyTestNotProduct: 'clicks while the page fades in', reproduction: 'r', suggestedFix: 'wait for the fade' })
 let flakyStub = false   // the flaky run: L2's lane gate is red only on a test-side flake
+let personaStub = false   // the persona runs: L2's light gate keeper is clean, J1's high finding came from U2, and Fable is unavailable when rescueDown
+let rescueDown = false
 let leanStub = false   // the lean run: U3's builder commits nothing, and final gates fix one failure
 async function agent(prompt, opts) {
   const l = opts.label; calls.push(l); prompts[l] = prompt; optsOf[l] = opts; started[l] = performance.now()
   await new Promise(r => setTimeout(r, l === 'journey:J5' ? 400 : /:U3\b/.test(l) ? 20 : 5))   // U3 is the slow lane, J5 the slow journey
   ended[l] = performance.now()
+  if (personaStub && leanStub && l === 'impl:U5') return null
   if (leanStub && l === 'impl:U3') return { status: 'blocked', commits: [], filesTouched: [], summary: l, userFacingChange: '', testsAdded: [], decisions: [], deviationsFromBrief: [], pendingHumanSteps: [], openQuestions: [], crossLaneNotes: [], reviewPlan: [], laterItems: [], incomplete: ['could not build'] }
   if (leanStub && l === 'final-gates') return { gates: [], allGreen: true, failuresFixed: [{ what: 'lint', commit: 'g1' }], remainingFailures: [], notes: '' }
-  if (l.startsWith('impl:')) return { status: 'complete', commits: [{ sha: 'abc' + l, ticket: 'T', subject: l }], filesTouched: [], summary: l, userFacingChange: '', testsAdded: [], decisions: [{ question: 'Q-' + l, optionA: 'a', optionB: 'b', picked: 'a', why: 'W-' + l, productFlavour: false, often: 3 }],deviationsFromBrief: [], pendingHumanSteps: [], openQuestions: [], crossLaneNotes: [], reviewPlan: [], laterItems: [], incomplete: [] }
+  if (l.startsWith('impl:')) return { status: 'complete', commits: [{ sha: 'abc' + l, ticket: 'T', subject: l }], filesTouched: [], summary: l, userFacingChange: '', testsAdded: l === 'impl:U3' ? [{ file: 'c.test.ts', what: 'w', tier: 'unit', sawRedFirst: true, redOutputFile: '/sp/tdd/U3-red.txt' }] : [], decisions: [{ question: 'Q-' + l, optionA: 'a', optionB: 'b', picked: 'a', why: 'W-' + l, productFlavour: false, often: 3 }],deviationsFromBrief: [], pendingHumanSteps: [], openQuestions: [], crossLaneNotes: [], reviewPlan: [], laterItems: [], incomplete: [] }
   if (l.startsWith('review:') || l.startsWith('verify:')) {
     const u = l.split(':')[1].split('#')[0]; reviewCount[u] = (reviewCount[u] || 0) + 1
     const fail = (u === 'U1' && reviewCount[u] < 3) || u === 'U3'   // U1 fails twice then passes; U3 never passes
     return { verdict: fail ? 'fail' : 'pass', mustFix: fail ? [{ title: 'bug', file: 'f', detail: 'd', howToVerify: 'h' }] : [], shouldFix: [], tddEvidence: { ok: true, detail: '' }, revertProofs: [], reproduced: [], gates: [], notes: '' }
   }
+  if (rescueDown && l.startsWith('close:') && opts.model === 'fable') return null
   if (l.startsWith('fix:') || l.startsWith('jfix:') || l.startsWith('close:')) return { commits: [{ sha: 'fix' + l, ticket: 'T', subject: l }], fixed: [], notFixed: [], decisions: [], reviewPlanAdditions: [], summary: '' }
   if (l.startsWith('journey:')) return { findings: JOURNEY_FINDINGS[l.slice(8)], checkedAndFine: [] }
-  if (l.startsWith('skeptic:')) return { real: true, severity: prompt.includes('J2-downgraded') ? 'low' : sev(prompt), reproducedHow: '', reasoning: '' }
+  if (l.startsWith('skeptic:')) return { real: true, severity: prompt.includes('J2-downgraded') ? 'low' : sev(prompt), reproducedHow: '', reasoning: '', causedBy: l === 'skeptic:J1#2' ? ['U2'] : [] }
   // J1's first verify leaves only a low and a product call (settled); J4's never settles (a medium stays)
   if (l === 'jverify:J1#1') return { resolved: false, remaining: [rem('new low', 'low', false), rem('ask Ed', 'medium', true)], revertProof: '', gates: [], notes: '' }
   if (l.startsWith('jverify:J4#')) return { resolved: false, remaining: [rem('still broken', 'medium', false), rem('J4 side low', 'low', false)], revertProof: '', gates: [], notes: '' }
@@ -35,8 +39,11 @@ async function agent(prompt, opts) {
   if (flakyStub && l === 'final-gates') return { gates: [], allGreen: true, failuresFixed: [], remainingFailures: [], flaky: [flake('pill.spec.ts:119'), flake('other.spec.ts:7')], notes: '' }
   if (l === 'final-gates') return { gates: [], allGreen: true, failuresFixed: [], remainingFailures: [], notes: '' }
   if (flakyStub && l === 'lane-gates:U3') return { resolved: false, remaining: [], flaky: [flake('pill.spec.ts:119')], revertProof: '', gates: [], notes: '' }
+  if (personaStub && l === 'lane-gates:U3') return { resolved: true, remaining: [], flaky: [], revertProof: '', gates: [{ name: 'unit', exitCode: '0', summary: '9 passed' }], notes: '' }
+  if (personaStub && l === 'lane-gates:U4') return { resolved: true, remaining: [], flaky: [], revertProof: '', gates: [{ name: 'unit', exitCode: '0 on the gate run; 1 on a repeat', summary: 'LIGHT-SAID-GREEN' }], notes: '' }
   if (l === 'lane-gates:U1') return { resolved: false, remaining: [rem('lane red', 'high', false), rem('lane low', 'low', false)], revertProof: '', gates: [], notes: '' }   // L1's full gates go red
-  if (l.startsWith('lane-gates:')) return { resolved: true, remaining: [], revertProof: '', gates: [], notes: '' }
+  if (l === 'lane-gates-recheck:U1') return { resolved: false, remaining: [{ ...rem('lane red', 'high', false), causedBy: ['U2'] }], flaky: [], revertProof: '', gates: [], notes: '' }
+  if (l.startsWith('lane-gates')) return { resolved: true, remaining: [], revertProof: '', gates: [], notes: '' }
   throw new Error('unexpected label ' + l)
 }
 async function parallel(thunks) { return Promise.all(thunks.map(t => t().catch(() => null))) }
@@ -186,6 +193,60 @@ assert(prompts['impl:U1'].includes('TIERS-XYZ') && prompts['review:U1'].includes
 calls.length = 0; for (const k in reviewCount) delete reviewCount[k]
 await body({ ...args, seeds: {}, protocol: { ...args.protocol, visualNeedsTests: true } }, agent, parallel, () => {}, () => {})
 assert(!prompts['impl:U1'].includes('Visual only: no new test') && !prompts['review:U1'].includes('visual-only'), 'a project can turn the visual-only exception off')
+
+// 2026-12-21: personas. args.personas (personas.py args) picks each agent's model and effort; without it nothing changes.
+assert(Object.values(optsOf).every(o => o.model === undefined && o.tier === undefined), 'without personas: no agent gets a model')
+const PERS = { tiers: { top: { model: 'opus' }, mid: { model: 'sonnet' }, light: { model: 'haiku' }, rescue: { model: 'fable' } }, midRows: ['small', 'specified'], reviewOneIn: 4 }
+const pUnit = (id, row, more = {}) => ({ id, lane: 'L' + id, title: id, items: ['A'], files: [id + '.ts'], brief: 'b', row, lean: true, ...more })
+const pArgs = { ...args, seeds: {}, personas: PERS, protocol: { ...args.protocol, reviewGates: 'RG-TARGETED' },
+  units: [{ ...args.units[0], row: 'sensitive' }, { ...args.units[1], row: 'small', lean: true }, { ...args.units[2], row: 'max' },
+          pUnit('U4', 'specified'), pUnit('U5', 'small'), pUnit('U6', 'small'), pUnit('U7', 'small'), pUnit('U8', 'cross')],
+  lanes: [['U1', 'U2'], ['U3'], ['U4', 'U5', 'U6', 'U7', 'U8']] }
+async function runPersonas(a) {
+  calls.length = 0; for (const o of [reviewCount, optsOf, prompts]) for (const k in o) delete o[k]
+  personaStub = true
+  try { return await body(a, agent, parallel, () => {}, () => {}) } finally { personaStub = false }
+}
+const on = l => optsOf[l] ? `${optsOf[l].model}/${optsOf[l].effort}` : 'not run'
+const all = (re, want) => { const ls = calls.filter(c => re.test(c)); return ls.length > 0 && ls.every(l => on(l) === want) }
+const pOut = await runPersonas(pArgs)
+assert(on('impl:U2') === 'sonnet/high' && on('impl:U4') === 'sonnet/xhigh', 'personas: rows the mid model has earned are built on it, at the row\'s effort')
+assert(on('impl:U1') === 'opus/xhigh' && on('impl:U3') === 'opus/max' && on('impl:U8') === 'opus/high', 'personas: sensitive, max and cross-cutting units are built on the top model')
+assert(on('review:U1') === 'opus/xhigh' && on('fix:U3#1') === 'opus/max' && all(/^(journey|skeptic|jfix|jverify|close-verify|final-gates)(:|$)/, 'opus/xhigh'), 'personas: every reviewer, fixer, verifier, journey and the final gates run on the top model, at the wave\'s effort')
+assert(on('review:U2') === 'opus/high' && on('review:U7') === 'opus/high' && !calls.some(c => /^review:U[456]$/.test(c)), 'personas: the top model reviews one mid-built unit in four, the first included')
+assert(!calls.includes('review:U8'), 'personas: a low-risk unit built on the top model still skips its own review')
+assert(all(/^lane-gates:/, 'haiku/medium') && !calls.includes('lane-gates-recheck:U3'), 'personas: the light model runs the lane gates, and a clean run stands')
+assert(on('lane-gates-recheck:U1') === 'opus/medium' && prompts['lane-gates-recheck:U1'].includes('lane red'), 'personas: the top model re-judges a red lane gate and gets the light keeper\'s report')
+assert(calls.includes('lane-gates-recheck:U4') && prompts['lane-gates-recheck:U4'].includes('LIGHT-SAID-GREEN'), 'personas: a light keeper that calls anything but a plain exit 0 green is re-judged')
+assert(prompts['lane-gates:U3'].includes('U3: c.test.ts, red output /sp/tdd/U3-red.txt') && prompts['lane-gates:U1'].includes('U2: none reported'), 'lane gate keepers are told each unit\'s tests and where their red output is')
+assert(on('close:U3:review-cap#1') === 'fable/xhigh' && on('close:J4:journey#1') === 'fable/xhigh' && on('close:U1:lane-gates#1') === 'opus/xhigh', 'personas: the rescue model takes only what the fix rounds left open')
+const sc = pOut.scorecard, su = id => sc.units.find(u => u.unit === id)
+assert(su('U2').tier === 'mid' && su('U2').row === 'small' && su('U2').reviewed && su('U2').firstReview === 'pass' && !su('U5').reviewed && su('U5').firstReview === null, 'scorecard: each unit\'s row, builder tier and first review')
+assert(su('U1').firstReview === 'fail' && su('U1').fixRounds === 2 && su('U1').tier === 'top', 'scorecard: failed first reviews and fix rounds')
+assert(su('U2').misses.length === 1 && su('U2').misses[0].source === 'J1' && su('U2').misses[0].severity === 'high' && su('U2').gateBreaks === 1 && su('U1').misses.length === 0, 'scorecard: a confirmed later defect is traced to the unit that caused it; a gate it broke is counted apart')
+assert(sc.gates.light === 3 && sc.gates.rechecked === 2 && sc.gates.cleared === 1 && sc.rescue.items === 2 && sc.rescue.solved === 2, 'scorecard: light gate runs, re-judged runs, those that came back clean, rescues')
+assert(sc.models.mid === 'sonnet' && sc.models.top === 'opus' && sc.effort === 'xhigh' && sc.lean === false, 'scorecard: the models and effort the wave ran on')
+assert(pOut.units.find(u => u.unit === 'U2').lean === false && pOut.units.find(u => u.unit === 'U5').lean === true, 'personas: results say a sampled unit was reviewed')
+leanStub = true
+const gaveUp = await runPersonas({ ...pArgs, units: pArgs.units.map(u => u.id === 'U3' ? { ...u, row: 'small' } : u) })
+leanStub = false
+assert(gaveUp.scorecard.units.find(u => u.unit === 'U3').built === false && gaveUp.scorecard.units.find(u => u.unit === 'U2').built === true && gaveUp.scorecard.units.find(u => u.unit === 'U5').built === null && on('close:U3:no-commits#1') === 'opus/xhigh', 'personas: a unit its builder gave up on is scored as not built, one whose agent died as unknown, and the top model builds it')
+rescueDown = true
+await runPersonas(pArgs)
+rescueDown = false
+assert(on('close:U3:review-cap#1-top') === 'opus/xhigh' && on('close-verify:U3:review-cap#1') === 'opus/xhigh', 'personas: a rescue model that is unavailable falls back to the top model')
+let perr = null
+try { await body({ ...pArgs, units: pArgs.units.map(u => u.id === 'U4' ? { ...u, row: undefined } : u.id === 'U5' ? { ...u, row: 'tiny' } : u) }, agent, parallel, () => {}, () => {}) } catch (e) { perr = String(e) }
+assert(perr && perr.includes('U4 has no rubric row') && perr.includes('U5 has no rubric row'), 'personas: a unit without a known rubric row is refused before any agent runs')
+await runPersonas({ ...pArgs, lean: true })
+assert(on('impl:U2') === 'sonnet/xhigh' && on('impl:U4') === 'opus/high' && on('impl:U8') === 'opus/xhigh' && !calls.some(c => /^review/.test(c)), 'personas: a lean run builds each unit one row up and reviews nothing')
+await runPersonas({ ...pArgs, personas: { ...PERS, midRows: ['small', 'cross'] } })
+assert(on('impl:U8') === 'sonnet/high' && calls.includes('review:U8') && on('impl:U4') === 'opus/xhigh', 'personas: a cross-cutting unit on the mid model always gets its own review; a row moved back up builds on top')
+await runPersonas({ ...pArgs, personas: { ...PERS, tiers: { top: { model: 'inherit' }, mid: { model: 'pro' }, light: { model: 'flash' }, rescue: null } } })
+assert(on('impl:U1') === 'undefined/xhigh' && on('impl:U2') === 'pro/high' && optsOf['close:U3:review-cap#1'].model === undefined && calls.every(c => optsOf[c].model !== 'inherit'), 'personas: an inherit tier sets no model; with no rescue tier the top model closes out')
+await runPersonas({ ...pArgs, personas: { ...PERS, tiers: { top: { model: 'astra' }, mid: { model: 'sol' }, light: { model: 'luna', effort: 'high' }, rescue: { model: 'astra', effort: 'max' } } } })
+assert(on('close:U3:review-cap#1') === 'astra/max' && on('lane-gates:U1') === 'luna/high', 'personas: a tier\'s own effort wins')
+
 const skill = readFileSync(new URL('./SKILL.md', import.meta.url), 'utf8')
 assert(skill.includes('`PLACEMENT` paragraph from `lane-runner.js`') && src.includes('const PLACEMENT = '), 'planning checkers get the runner\'s placement paragraph')
 assert(/## Land \(`\/wave land`\)/.test(skill) && skill.includes('Never merge one, and never turn on auto-merge') && skill.includes('Merge a pull request or turn on auto-merge, even in `/wave land`'), '/wave land pushes one PR per group and never merges')

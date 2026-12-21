@@ -1,0 +1,15 @@
+{
+ "tiers": {
+  "claude": {"top": {"model": "opus"}, "mid": {"model": "sonnet"}, "light": {"model": "haiku"}, "rescue": {"model": "fable"}},
+  "codex": {"top": {"family": "astra"}, "mid": {"family": "sol"}, "light": {"family": "luna", "effort": "high"}, "rescue": {"family": "astra", "effort": "max"}},
+  "antigravity": {"top": {"model": "inherit"}, "mid": {"model": "pro"}, "light": {"model": "flash"}, "rescue": null}
+ },
+ "reviewOneIn": 4,
+ "mid": {
+  "claude": {"small": 0, "specified": 0},
+  "codex": {"small": 0, "specified": 0},
+  "antigravity": {"small": 0, "specified": 0}
+ },
+ "moves": [],
+ "waves": []
+}

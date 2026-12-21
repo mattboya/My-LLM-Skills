@@ -30,8 +30,8 @@ Because the file has no git history, every write is a "safe write": copy to scra
 /queue fit <window> lean          The same for a /wave lean run (test-first builders, one final check, no reviews).
 /queue quick [3h]                 Pull small fixes that share nothing (single bullets from follow-up lists too) into Ready, and hand you the /wave lean line.
 /queue rank                       Bucket the whole queue by user impact (high / medium / low / rarely), say how many Waiting items block the top two and let you answer them as click-to-answer questions or rank only what's unblocked, move the top two into Ready, and give each bucket's time and the /wave auto lines.
-/queue promote                    Move Later items that fit the next wave into Ready, list what that wave builds (one sentence each), and the model and effort to kick off /wave with.
-/queue effort                     The model and effort to kick off /wave with, for Ready as it stands. Changes nothing.
+/queue promote                    Move Later items that fit the next wave into Ready, list what that wave builds (one sentence each), and the model that builds each.
+/queue effort                     Which model builds each Ready item, and the app setting for /wave. Changes nothing.
 /queue unblock                    Put the Waiting items on the open-questions page; answers move them to Ready.
 /queue questions                  Rebuild the open-questions page: every open question on one page, at one link.
 /queue answers                    Apply answers from the page, a paste, or chat (every /queue also does this first).
@@ -51,7 +51,7 @@ Because the file has no git history, every write is a "safe write": copy to scra
 | `SKILL.md` | The skill itself: intake steps, safe-write rules, and the summary / fit / quick / rank / promote / unblock / answers procedures. |
 | `queue-template.md` | Starting `WORK_QUEUE.md` for a project that doesn't have one yet. |
 | `batch-page-template.html` | The open-questions page: one per queue, at one link, rolled after each wave and by `/queue unblock` and `/queue questions`. Plain-language decision cards that save answers to the page; a question stays until it's answered, settled by later work, or no longer applies. Each decision card is rated 1–10 for how many users meet it and listed highest first; a not-yet-built question rated 1–5 is folded and set to the recommendation, so only 6–10 ask for an answer. |
-| `estimate.py` | Sizes entries, groups them into parallel lanes by shared files, and estimates wave hours and the share of weekly usage (Claude, or Codex with `--codex`) from past runs. Modes: plain or `--json` (summary), `--fit` (fit and quick), `--only` (rank's times), `--candidates` and `--promote` (promote), `--profile` (model and effort), `--splits` (could go faster). Run it with no arguments for usage; `python3 estimate.py --selftest` checks it. |
+| `estimate.py` | Sizes entries, groups them into parallel lanes by shared files, and estimates wave hours and the share of weekly usage (Claude, or Codex with `--codex`) from past runs. Modes: plain or `--json` (summary), `--fit` (fit and quick), `--only` (rank's times), `--candidates` and `--promote` (promote), `--profile` (rubric row, builder model and effort), `--splits` (could go faster). Run it with no arguments for usage; `python3 estimate.py --selftest` checks it. |
 | `agy-models.py` | Antigravity only: lists the Gemini models the account can pick and the quota left, from the running app's local server. Promote and /wave's setting check use it; `--json` gives the raw quota for `handoff/quota.py`. |
 | `batch-page-companion.draft.md` | Draft of a separate "publish the batch page" skill. Not loaded (it isn't named `SKILL.md`). |
 | `agents/openai.yaml` | Codex metadata: runs only when you type `$queue`. |

@@ -11,7 +11,7 @@ Use `run_workflow`, not `invoke_subagent`. An `invoke_subagent` call returns at 
 
 ## Prove unattended agents (Wave 0 step 2)
 
-This replaces the slim-type proof. Run a one-agent workflow before the lanes: the agent runs `git -C <repo> status --short` and writes `{SP}/wave/agy-proof.txt`; its schema is `{"type": "object", "properties": {"ok": {"type": "boolean"}}, "required": ["ok"]}`. Lane agents run shell commands for hours and edit files in `{SP}` and in an auto run checkout, which are outside the workspace. The proof fails, or waits on an approval in the agent's card, when either of these settings blocks that:
+This replaces the slim-type proof. Run a one-agent workflow before the lanes: the agent runs `git -C <repo> status --short` and writes `{SP}/wave/agy-proof.txt`; its schema is `{"type": "object", "properties": {"ok": {"type": "boolean"}}, "required": ["ok"]}`. Run it with `model="flash"`, so it proves the light tier too: if it fails for quota, run it again without `model`, and delete that tier from `personas.tiers`. Lane agents run shell commands for hours and edit files in `{SP}` and in an auto run checkout, which are outside the workspace. The proof fails, or waits on an approval in the agent's card, when either of these settings blocks that:
 
 - **Tool Execution Policy:** `always-proceed`, or an allowlist that covers `git`, `node`, `bash`, `perl` and the protocol's gate commands.
 - **Non-Workspace File Access:** `allow`.
@@ -20,7 +20,7 @@ These are the user's security settings: never change them. Stop and name the set
 
 ## Planning
 
-Write each planning workflow as a `run_workflow` Python script with the same agents, prompts and schemas a Claude run would use. Set `role` to the agent's label. Leave out `agentType` (`type_name` stays `"self"`). `parallel` cancels every other agent when one fails, so wrap each checker in an `async def` that catches its exception and runs it once more, then returns `None`: this is SKILL.md's "re-run once". Planning agents stay read-only.
+Write each planning workflow as a `run_workflow` Python script with the same agents, prompts and schemas a Claude run would use. Set `role` to the agent's label, and `model` to `"pro"` or `"flash"` for a mid or light persona (personas.md); the planner persona leaves it out. Leave out `agentType` (`type_name` stays `"self"`). `parallel` cancels every other agent when one fails, so wrap each checker in an `async def` that catches its exception and runs it once more, then returns `None`: this is SKILL.md's "re-run once". Planning agents stay read-only.
 
 ## Lanes
 
@@ -36,7 +36,7 @@ It runs in the background with up to 16 agents at once, and Antigravity tells th
 
 ## Model and effort
 
-Every workflow agent runs on the model this conversation is set to (`model` stays `"inherit"`). Antigravity has no per-agent effort, so the plan's unit `effort` and the gate keepers' `medium` run on that model too: record this in the wave doc as a deviation. Do not turn an effort into a lighter model tier.
+The bridge gives each lane agent its persona's tier: top inherits this conversation's model, mid is `pro`, light is `flash`. A tier that fails, for quota or anything else, is tried once more on the conversation's model before the job counts as failed. `pro` is a lighter model than the picker's best one, so it never stands in for top. Antigravity has no per-agent effort: every effort in the plan runs at the model's own level. Record this in the wave doc as a deviation.
 
 ## Interruptions and recovery
 

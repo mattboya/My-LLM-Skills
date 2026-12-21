@@ -62,6 +62,7 @@ async function agent(prompt, opts = {}) {
   const argv = ['exec', '-C', REPO, '-s', SANDBOX, '-o', f + '.out']
   if (SANDBOX === 'workspace-write') for (const d of [args.sp, GIT_DIR].filter(Boolean)) argv.push('--add-dir', d)
   const effort = opts.effort === 'max' ? 'xhigh' : opts.effort   // Codex tops out at xhigh
+  if (opts.model) argv.push('-m', opts.model)
   if (effort) argv.push('-c', `model_reasoning_effort="${effort}"`)
   let text = prompt
   if (opts.schema) {

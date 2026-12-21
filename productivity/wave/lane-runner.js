@@ -24,7 +24,10 @@ export const meta = {
 //   lean: true,                                          // /wave lean: test-first builders, then final gates; no reviews, lane gates,
 //                                                        // journeys, close-outs or gate verifier (open items are reported, not closed)
 //   units[].lean: true,     // risk-tiered run: a low-risk unit skips its own review; lane gates, journeys and final gates still cover it
-//   units[].effort: 'max',  // this unit's builder, reviews and fixes run at this effort instead of the session's
+//   units[].effort: 'max',  // this unit's builder, reviews and fixes run at this effort instead of the session's (personas: instead of its row's)
+//   units[].row: 'small' | 'specified' | 'cross' | 'sensitive' | 'max',  // its rubric row (queue skill, Promote step 7); required with personas
+//   personas: { tiers: { top, mid, light, rescue }, midRows, reviewOneIn },  // `personas.py args --harness <h>`, see personas.md;
+//                                                        // absent → every agent runs on the session's model, as before
 //   units[].proto: path,    // a planning checker's prototype patch: the builder lands it test-first instead of re-deriving the fix
 //   agentTypes: { builder: 'wave-builder', checker: 'wave-checker' },  // slim subagent types; absent → the default subagent
 //   baselineFailures: [{ gate, evidence, scope: 'in-wave' | 'outside-wave', heldItems: [...] }], // auto preflight evidence
@@ -47,13 +50,26 @@ function port(label) {
 }
 // Agents that write code get the builder type; everyone else only reproduces, reviews or runs gates.
 const BUILDER_ROLES = new Set(['impl', 'fix', 'jfix', 'close', 'final-gates'])
-const ROLE_EFFORT = { 'lane-gates': 'medium' }   // runs the gates and sorts failures by lane: no design judgment
+const ROLE_EFFORT = { 'lane-gates': 'medium', 'lane-gates-recheck': 'medium' }   // runs the gates and sorts failures by lane: no design judgment
+// Personas (personas.md): the unit's rubric row picks its builder's tier and effort; every role that judges or repairs runs on top.
+const PERSONAS = A.personas || null
+const TIERS = PERSONAS ? PERSONAS.tiers : {}
+const ROW_EFFORT = { small: 'high', specified: 'xhigh', cross: 'high', sensitive: 'xhigh', max: 'max' }
+const LEAN_ROW = { small: 'specified', specified: 'cross', cross: 'sensitive', sensitive: 'sensitive', max: 'max' }   // no reviewer: build one row up
+const WAVE_EFFORT = PERSONAS && (A.units.some(u => u.row === 'sensitive' || u.row === 'max') ? 'xhigh' : 'high')
+const ROLE_TIER = { 'lane-gates': 'light' }
+const buildRow = u => LEAN ? LEAN_ROW[u.row] : u.row
+const builderTier = u => PERSONAS && PERSONAS.midRows.includes(buildRow(u)) ? 'mid' : 'top'
 function run(label, prompt, opts) {
   if (SEEDS[label] !== undefined) { log(`${label}: seeded from an earlier run`); return Promise.resolve(SEEDS[label]) }
   const role = label.split(':')[0]
   const agentType = A.agentTypes && A.agentTypes[BUILDER_ROLES.has(role) ? 'builder' : 'checker']
-  const effort = opts.effort || ROLE_EFFORT[role]
-  return agent(`YOUR LABEL: ${label}. Use it, character for character, as your lock owner name and in every file name the rules ask you to create.\n\n${prompt}`, { ...opts, label, ...(agentType ? { agentType } : {}), ...(effort ? { effort } : {}) })
+  const { tier = ROLE_TIER[role] || 'top', ...rest } = opts
+  const persona = TIERS[tier] || TIERS.top || {}
+  const model = persona.model === 'inherit' ? undefined : persona.model
+  // Every persona agent names its effort: a session's level does not carry over to another model.
+  const effort = persona.effort || opts.effort || ROLE_EFFORT[role] || WAVE_EFFORT
+  return agent(`YOUR LABEL: ${label}. Use it, character for character, as your lock owner name and in every file name the rules ask you to create.\n\n${prompt}`, { ...rest, label, ...(agentType ? { agentType } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}) })
 }
 
 const QUOTE_RULE = `SHELL SAFETY (this run is unattended; one command stuck on a safety prompt deadlocks the whole wave): ALWAYS double-quote variables in rm/cp/mv paths ("$D/x.tsx", "\${VAR:?}"), prefer literal absolute paths, and never run a command that needs interactive approval. NEVER put rm, cp or mv inside a for/while loop or a pipeline, even with quoted "\${VAR:?}" paths: the safety check still stops a loop for approval, and nobody is awake to give it (two agents stalled 40-77 minutes on 2026-09-28, one of them on its final cleanup). Delete each snapshot with its own single command (\`rm -rf "\${SNAP:?}"\`), tear e2e snapshots down with e2e-snapshot.sh down, and refresh a snapshot by making a new one with snapshot.sh rather than syncing files into an old one.`
@@ -136,7 +152,7 @@ const FINDINGS = { type: 'object', properties: {
   }, required: ['title', 'severity', 'ticket', 'files', 'evidence', 'reproduction', 'suggestedFix'] } },
   checkedAndFine: { type: 'array', items: { type: 'string' } },
 }, required: ['findings', 'checkedAndFine'] }
-const VERDICT = { type: 'object', properties: { real: { type: 'boolean' }, severity: { type: 'string', enum: ['high', 'medium', 'low'] }, reproducedHow: { type: 'string' }, reasoning: { type: 'string' } }, required: ['real', 'severity', 'reproducedHow', 'reasoning'] }
+const VERDICT = { type: 'object', properties: { real: { type: 'boolean' }, severity: { type: 'string', enum: ['high', 'medium', 'low'] }, reproducedHow: { type: 'string' }, reasoning: { type: 'string' }, causedBy: { type: 'array', items: { type: 'string' } } }, required: ['real', 'severity', 'reproducedHow', 'reasoning', 'causedBy'] }
 const VERIFY = { type: 'object', properties: {
   resolved: { type: 'boolean' },
   remaining: { type: 'array', items: { type: 'object', properties: { title: { type: 'string' }, detail: { type: 'string' }, severity: { type: 'string', enum: ['high', 'medium', 'low'] }, productCall: { type: 'boolean' } }, required: ['title', 'detail', 'severity', 'productCall'] } },
@@ -144,7 +160,9 @@ const VERIFY = { type: 'object', properties: {
 }, required: ['resolved', 'remaining', 'revertProof', 'gates', 'notes'] }
 // A test that failed, then passed when re-run alone on the same code, with the timing problem in the test itself.
 const FLAKY = { type: 'object', properties: { test: { type: 'string' }, file: { type: 'string' }, runs: { type: 'string' }, whyTestNotProduct: { type: 'string' }, reproduction: { type: 'string' }, suggestedFix: { type: 'string' } }, required: ['test', 'file', 'runs', 'whyTestNotProduct', 'reproduction', 'suggestedFix'] }
-const LANE_GATES = { ...VERIFY, properties: { ...VERIFY.properties, flaky: { type: 'array', items: FLAKY } }, required: [...VERIFY.required, 'flaky'] }
+const REMAINING_ITEM = VERIFY.properties.remaining.items
+const LANE_GATES = { ...VERIFY, properties: { ...VERIFY.properties, flaky: { type: 'array', items: FLAKY },
+  remaining: { type: 'array', items: { ...REMAINING_ITEM, properties: { ...REMAINING_ITEM.properties, causedBy: { type: 'array', items: { type: 'string' } } }, required: [...REMAINING_ITEM.required, 'causedBy'] } } }, required: [...VERIFY.required, 'flaky'] }
 const GATES = { type: 'object', properties: {
   gates: { type: 'array', items: GATE }, allGreen: { type: 'boolean' },
   failuresFixed: { type: 'array', items: { type: 'object', properties: { what: { type: 'string' }, commit: { type: 'string' } }, required: ['what', 'commit'] } },
@@ -161,6 +179,7 @@ for (const u of Object.values(UNIT)) {
   if (!inLanes.includes(u.id)) problems.push(`unit ${u.id} is in no lane`)
   if (inLanes.filter(x => x === u.id).length > 1) problems.push(`unit ${u.id} is in more than one lane`)
   for (const d of u.deps.concat(u.implDeps)) if (!UNIT[d]) problems.push(`unit ${u.id} waits on unknown unit ${d}`)
+  if (PERSONAS && !ROW_EFFORT[u.row]) problems.push(`unit ${u.id} has no rubric row (row: ${Object.keys(ROW_EFFORT).join(' | ')})`)
   for (const i of u.items) if (!T[i]) problems.push(`unit ${u.id} item ${i} has no entry in tickets`)
 }
 for (const j of A.journeys || []) for (const id of j.units) if (!UNIT[id]) problems.push(`journey ${j.key} covers unknown unit ${id}`)
@@ -178,6 +197,13 @@ function visit(id, path) {
 }
 for (const id of Object.keys(UNIT)) visit(id, [])
 if (problems.length) throw new Error('wave args invalid:\n- ' + problems.join('\n- '))
+// The mid model's builds are sampled: the top model reviews one in reviewOneIn, the first included, and every cross-cutting one.
+const midBuilds = PERSONAS ? inLanes.filter(id => builderTier(UNIT[id]) === 'mid') : []
+const SAMPLED = new Set(midBuilds.filter((id, k) => k % (PERSONAS.reviewOneIn || 4) === 0 || UNIT[id].row === 'cross'))
+const skipsReview = u => LEAN || (!!u.lean && !SAMPLED.has(u.id))
+// What later agents proved each unit got wrong, for the scorecard.
+const misses = {}, gateBreaks = {}
+const gateRuns = { light: 0, rechecked: 0, cleared: 0 }
 function deferred() { let r; const p = new Promise(res => { r = res }); return { p, r } }
 const done = {}
 const implDone = {}
@@ -202,6 +228,7 @@ function harvestFlaky(v, source) {
 }
 const blocking = v => ((v && v.remaining) || []).filter(r => !r.productCall && r.severity !== 'low')
 const settled = v => !!v && (v.resolved || ((v.remaining || []).length > 0 && blocking(v).length === 0))
+const cleanGates = v => !!v && v.resolved && !(v.remaining || []).length && !(v.flaky || []).length && (v.gates || []).length > 0 && v.gates.every(g => /^\s*0\s*$/.test(g.exitCode))
 function harvest(v, source) {
   const unsettled = !settled(v)
   for (const r of (v && v.remaining) || []) {
@@ -292,8 +319,10 @@ ${QUOTE_RULE}
 verdict = fail only for real defects (mustFix). Return through StructuredOutput.`
 }
 
-function laneGatesPrompt(ids, results) {
-  return `${CONTEXT}\n\nYou are the LANE GATE KEEPER for lane ${UNIT[ids[0]].lane} (units ${ids.join(', ')}). Each unit's review ran targeted tests only; you run the FULL gates once for the whole lane. Do not fix or commit anything.\n\nTHIS LANE'S COMMITS:\n${history(results)}\n\nMake a snapshot of HEAD and run every gate below, each redirected to a file, quoting exit codes and totals. For each failure, find its cause. A failure this lane's commits caused is a high item in remaining, with the failing test and the commit. A failure outside this lane's files is probably another lane mid-edit: re-run it once in a fresh snapshot of the then-HEAD and report it only if it still fails, naming the commit that broke it. resolved = true only if every gate is green, or every failure is another lane's work in flight or a test-side flake you listed in flaky. ${REMAINING}\n\n${FLAKY_RULE}\n\n${P.snapshot}\n\n${P.gates}\n\n${QUOTE_RULE}\n\nReturn through StructuredOutput.`
+function laneGatesPrompt(ids, results, light) {
+  const prior = light === undefined ? '' : `\n\nA CHEAPER GATE KEEPER ALREADY RAN THESE GATES:\n${JSON.stringify(light, null, 1)}\nTrust only a gate it reports at exit code 0 with nothing against it. Run every other gate yourself and judge each failure from your own output: its calls on cause, severity and flakiness are unconfirmed.`
+  const tests = results.map(r => `- ${r.unit}: ${((r.impl && r.impl.testsAdded) || []).map(t => `${t.file}, red output ${t.redOutputFile}`).join(' | ') || `none reported${P.visualNeedsTests ? '' : ' (right only for a unit that changed styling, copy or spacing alone)'}`}`).join('\n')
+  return `${CONTEXT}${prior}\n\nYou are the LANE GATE KEEPER for lane ${UNIT[ids[0]].lane} (units ${ids.join(', ')}). Each unit's review ran targeted tests only; you run the FULL gates once for the whole lane. Do not fix or commit anything.\n\nTHIS LANE'S COMMITS:\n${history(results)}\n\nTESTS EACH UNIT REPORTED, with the output that shows each one red first (a missing or empty file is missing evidence):\n${tests}\n\nMake a snapshot of HEAD and run every gate below, each redirected to a file, quoting totals; a gate's exitCode is the bare number. For each failure, find its cause. A failure this lane's commits caused is a high item in remaining, with the failing test and the commit, and causedBy = the unit(s) that commit belongs to. A failure outside this lane's files is probably another lane mid-edit: re-run it once in a fresh snapshot of the then-HEAD and report it only if it still fails, naming the commit that broke it. resolved = true only if every gate is green, or every failure is another lane's work in flight or a test-side flake you listed in flaky. ${REMAINING}\n\n${FLAKY_RULE}\n\n${P.snapshot}\n\n${P.gates}\n\n${QUOTE_RULE}\n\nReturn through StructuredOutput.`
 }
 
 function fixPrompt(u, impl, review, round) {
@@ -328,9 +357,12 @@ async function runUnit(u, laneResults) {
   const deps = await Promise.all(u.deps.filter(d => done[d]).map(d => done[d].p))
   log(`${u.id} starting: ${u.title}`)
   const phaseName = 'Lanes'
-  const eff = u.effort ? { effort: u.effort } : {}
+  const tier = builderTier(u)
+  const effort = u.effort || ROW_EFFORT[PERSONAS ? buildRow(u) : '']
+  const eff = effort ? { effort } : {}
+  const topEff = tier === 'mid' ? { effort: 'high' } : eff   // the row's effort was set for the mid model
   const implLabel = `impl:${u.id}`
-  const impl = await run(implLabel, implPrompt(u, history(laneResults), history(deps.concat(implDeps)), implLabel), { phase: phaseName, schema: IMPL, ...eff })
+  const impl = await run(implLabel, implPrompt(u, history(laneResults), history(deps.concat(implDeps)), implLabel), { phase: phaseName, schema: IMPL, tier, ...eff })
   const result = { unit: u.id, title: u.title, items: u.items, lane: u.lane, impl, reviews: [], fixes: [] }
   RESULT[u.id] = result
   implDone[u.id].r(result)
@@ -339,18 +371,18 @@ async function runUnit(u, laneResults) {
     openItem({ unit: u.id, items: u.items, tickets: u.items.map(i => T[i]), kind: 'no-commits', detail: impl ? (impl.incomplete || []).concat(impl.deviationsFromBrief || []) : ['implementer returned nothing'], files: u.files })
     return result
   }
-  if (LEAN || u.lean) { log(`${u.id} built (lean: no review)`); return result }
+  if (skipsReview(u)) { log(`${u.id} built (lean: no review)`); return result }
   let shas = impl.commits.map(c => c.sha)
-  let review = await run(`review:${u.id}`, reviewPrompt(u, impl, shas, 1, null, null), { phase: phaseName, schema: REVIEW, ...eff })
+  let review = await run(`review:${u.id}`, reviewPrompt(u, impl, shas, 1, null, null), { phase: phaseName, schema: REVIEW, ...topEff })
   result.reviews.push(review)
   let round = 1
   while (review && review.verdict === 'fail' && review.mustFix.length > 0 && round <= 2) {
-    const fix = await run(`fix:${u.id}#${round}`, fixPrompt(u, impl, review, round), { phase: phaseName, schema: FIX, ...eff })
+    const fix = await run(`fix:${u.id}#${round}`, fixPrompt(u, impl, review, round), { phase: phaseName, schema: FIX, ...topEff })
     result.fixes.push(fix)
     if (fix && fix.commits) shas = shas.concat(fix.commits.map(c => c.sha))
     round++
     const prev = review
-    review = await run(`verify:${u.id}#${round}`, reviewPrompt(u, impl, shas, round, prev, result.fixes), { phase: phaseName, schema: REVIEW, ...eff })
+    review = await run(`verify:${u.id}#${round}`, reviewPrompt(u, impl, shas, round, prev, result.fixes), { phase: phaseName, schema: REVIEW, ...topEff })
     result.reviews.push(review)
   }
   const final = result.reviews[result.reviews.length - 1]
@@ -375,7 +407,16 @@ async function runLane(ids) {
   }
   if (P.reviewGates && !LEAN) {
     const key = ids[0]
-    const ver = await run(`lane-gates:${key}`, laneGatesPrompt(ids, out), { phase: 'Lanes', schema: LANE_GATES })
+    let ver = await run(`lane-gates:${key}`, laneGatesPrompt(ids, out), { phase: 'Lanes', schema: LANE_GATES })
+    if (TIERS.light) {
+      gateRuns.light++
+      if (!cleanGates(ver)) {   // a red, a flake or a gate with no exit 0 is never the light model's call
+        ver = await run(`lane-gates-recheck:${key}`, laneGatesPrompt(ids, out, ver), { phase: 'Lanes', schema: LANE_GATES })
+        gateRuns.rechecked++
+        if (settled(ver)) gateRuns.cleared++
+      }
+    }
+    for (const r of ver ? blocking(ver) : []) for (const id of r.causedBy || []) gateBreaks[id] = (gateBreaks[id] || 0) + 1
     harvest(ver, key)
     harvestFlaky(ver, key)
     const onlyFlaky = !!ver && blocking(ver).length === 0 && (ver.flaky || []).length > 0
@@ -422,7 +463,7 @@ function jPrompt(j) {
   return `${context(j.units)}\n\nYou are a CROSS-LANE ADVERSARIAL REVIEWER for journey ${j.key} "${j.title}". Each unit was already reviewed on its own; your job is the defects that appear where lanes COMPOSE, plus anything the per-unit reviews missed. In past waves this pass found 34-39 real defects each time. Find real user-visible or data-integrity defects, not style. Only your high and medium findings get an independent check and a fix in this run. A low goes straight to the queue as you wrote it, so grade honestly and give every finding a reproduction someone else can run.\n\nFOCUS:\n${j.focus}\n\n${P.snapshot}\n\nREPRODUCE every finding (a throwaway test, a browser script in an isolated snapshot, or a precise trace through production code when a test is impractical). List what you checked and found fine.\n\n${QUOTE_RULE}\n\nReturn through StructuredOutput.`
 }
 function skepticPrompt(f, j) {
-  return `${CONTEXT}\n\nYou are a SKEPTICAL VERIFIER. A cross-lane reviewer (journey ${j.key} "${j.title}") reported the finding below. Try to REFUTE it: reproduce it yourself from scratch against current code. real = true only if you reproduced the harm yourself. Re-grade severity honestly. Default to real = false when you cannot reproduce it.\n\nFINDING:\n${JSON.stringify(f, null, 1)}\n\n${P.snapshot}\n\n${QUOTE_RULE}\n\nReturn through StructuredOutput.`
+  return `${CONTEXT}\n\nYou are a SKEPTICAL VERIFIER. A cross-lane reviewer (journey ${j.key} "${j.title}") reported the finding below. Try to REFUTE it: reproduce it yourself from scratch against current code. real = true only if you reproduced the harm yourself. Re-grade severity honestly. Default to real = false when you cannot reproduce it. causedBy = the unit IDs whose commits put the harm there (\`git log\` and \`git blame\` on the lines at fault), from: ${j.units.map(id => `${id} (${(((RESULT[id] || {}).impl || {}).commits || []).map(c => c.sha.slice(0, 10)).join(' ')})`).join(', ')}. Empty when it was there before this wave.\n\nFINDING:\n${JSON.stringify(f, null, 1)}\n\n${P.snapshot}\n\n${QUOTE_RULE}\n\nReturn through StructuredOutput.`
 }
 function jFixPrompt(j, confirmed, round, prevVerify) {
   return `${context(j.units)}\n\nYou are the FIXER for confirmed cross-lane defects from journey ${j.key} "${j.title}". Each was reproduced by a reviewer AND independently by a skeptic, and each is high or medium. Fix every one at its root with a test that goes red without the fix. Lows from this journey are queued for a later wave: do not fix them here.\n${prevVerify ? `\nThis is fix round ${round}; the verifier says:\n${JSON.stringify(prevVerify, null, 1)}\n` : ''}\nCONFIRMED FINDINGS:\n${JSON.stringify(confirmed.map(f => ({ title: f.title, severity: f.verdict.severity, ticket: f.ticket, files: f.files, evidence: f.evidence, reproduction: f.reproduction, suggestedFix: f.suggestedFix })), null, 1)}\n\n${FIX_RULES}\n\nReturn through StructuredOutput.`
@@ -444,6 +485,7 @@ async function runJourney(j) {
   const judged = verdicts.filter(Boolean)
   const real = judged.filter(f => f.verdict && f.verdict.real)
   const confirmed = real.filter(f => f.verdict.severity !== 'low')
+  for (const f of confirmed) for (const id of f.verdict.causedBy || []) (misses[id] = misses[id] || []).push({ source: j.key, severity: f.verdict.severity, title: f.title })
   const laterEntry = f => ({ source: j.key, title: f.title, severity: 'low', productCall: false, ticket: f.ticket, detail: `${f.reproduction}\nEvidence: ${f.evidence}\nFiles: ${(f.files || []).join(', ')}\nSuggested fix: ${f.suggestedFix}` })
   for (const f of real) if (f.verdict.severity === 'low') later.push(laterEntry(f))
   for (const f of unchecked) later.push({ ...laterEntry(f), unconfirmed: true })
@@ -476,14 +518,20 @@ async function closeOut(item) {
   return withFiles(item.files || [], async () => {
     const fixes = []
     let ver = null
-    for (let round = 1; round <= 2; round++) {
-      const fix = await run(`close:${item.unit}:${item.kind}#${round}`, `${context(UNIT[item.unit] ? [item.unit] : [])}\n\nEvery lane has landed. Journey fixers and other close-out fixers may still be committing, never on this item's files. Close this OPEN ITEM (kind: ${item.kind}) at the ROOT, with a test that reproduces the exact scenario through production code, red first.\n\nOPEN ITEM:\n${JSON.stringify(item, null, 1)}\n${ver ? `\nYour previous round did not resolve it. The verifier says:\n${JSON.stringify({ ...ver, remaining: blocking(ver) }, null, 1)}\n` : ''}\n${FIX_RULES}\n\nReturn through StructuredOutput.`, { phase: 'Close open items', schema: FIX })
+    // The rescue model takes what the top model's fix rounds left open: at once for a capped review or journey, else after two rounds here.
+    const plan = !TIERS.rescue ? ['top', 'top'] : ['review-cap', 'journey'].includes(item.kind) ? ['rescue', 'rescue'] : ['top', 'top', 'rescue']
+    for (const [k, tier] of plan.entries()) {
+      const round = k + 1
+      const label = `close:${item.unit}:${item.kind}#${round}`
+      const prompt = `${context(UNIT[item.unit] ? [item.unit] : [])}\n\nEvery lane has landed. Journey fixers and other close-out fixers may still be committing, never on this item's files. Close this OPEN ITEM (kind: ${item.kind}) at the ROOT, with a test that reproduces the exact scenario through production code, red first.\n\nOPEN ITEM:\n${JSON.stringify(item, null, 1)}\n${ver ? `\nYour previous round did not resolve it. The verifier says:\n${JSON.stringify({ ...ver, remaining: blocking(ver) }, null, 1)}\n` : ''}\n${FIX_RULES}\n\nReturn through StructuredOutput.`
+      let fix = await run(label, prompt, { phase: 'Close open items', schema: FIX, tier })
+      if (!fix && tier === 'rescue') fix = await run(`${label}-top`, prompt, { phase: 'Close open items', schema: FIX })   // not on this plan, or out of credits
       fixes.push(fix)
       ver = await run(`close-verify:${item.unit}:${item.kind}#${round}`, `${CONTEXT}\n\nYou are an INDEPENDENT VERIFIER. An open item was reported fixed; prove or disprove it by REPRODUCING the scenario against the new code, read the fixer's red-output files and confirm each failed for the right reason, and revert-proof each new test in a snapshot. Missing red-first evidence means resolved = false. ${VERIFY_GATES}\n\nOPEN ITEM:\n${JSON.stringify(item, null, 1)}\nFIXER'S REPORT:\n${JSON.stringify(fix, null, 1)}\n\n${P.snapshot}\n\n${VGATES}\n\n${QUOTE_RULE}\n\nresolved = true only if the high and medium harm is gone by every path you can find. ${REMAINING} Return through StructuredOutput.`, { phase: 'Close open items', schema: VERIFY })
       if (settled(ver)) break
     }
     harvest(ver, item.unit)
-    return { item, fixes, verdict: ver }
+    return { item, fixes, verdict: ver, rescued: plan[fixes.length - 1] === 'rescue' }
   })
 }
 
@@ -507,7 +555,7 @@ const gateFixes = (gates && gates.failuresFixed) || []
 const gateVerify = gateFixes.length && !LEAN ? await run('final-gates-verify', `${CONTEXT}\n\nYou are an INDEPENDENT VERIFIER. The final gate keeper fixed these failures with new commits:\n${JSON.stringify(gateFixes, null, 1)}\nFor each: read the commit, confirm a test was written first and seen failing for the right reason (its red-output file under ${SP}/tdd/), revert-proof it in a snapshot, and confirm the fix is at the root, not a weakened test. Then run the full gates in the snapshot and quote exit codes.\n\n${P.snapshot}\n\n${P.gates}\n\n${QUOTE_RULE}\n\nresolved = true only if every fix holds. Return through StructuredOutput.`, { phase: 'Final gates', schema: VERIFY }) : null
 
 return {
-  units: laneResults.map(r => ({ unit: r.unit, title: r.title, items: r.items, lane: r.lane, lean: LEAN || !!(UNIT[r.unit] && UNIT[r.unit].lean), error: r.error || null, impl: r.impl || null, finalVerdict: r.reviews && r.reviews.length ? (r.reviews[r.reviews.length - 1] || {}).verdict : null, reviews: r.reviews || [], fixes: r.fixes || [] })),
+  units: laneResults.map(r => ({ unit: r.unit, title: r.title, items: r.items, lane: r.lane, lean: skipsReview(UNIT[r.unit]), error: r.error || null, impl: r.impl || null, finalVerdict: r.reviews && r.reviews.length ? (r.reviews[r.reviews.length - 1] || {}).verdict : null, reviews: r.reviews || [], fixes: r.fixes || [] })),
   journeys: journeyResults,
   leftovers,
   closeResults,
@@ -516,4 +564,17 @@ return {
   flaky,
   gates,
   gateVerify,
+  // personas.py record reads this: how each builder tier did, by rubric row.
+  scorecard: PERSONAS && {
+    lean: LEAN,
+    effort: WAVE_EFFORT,
+    models: Object.fromEntries(Object.entries(TIERS).filter(([, t]) => t).map(([k, t]) => [k, t.model])),
+    units: laneResults.map(r => {
+      const reviews = (r.reviews || []).filter(Boolean)
+      return { unit: r.unit, row: UNIT[r.unit].row, tier: builderTier(UNIT[r.unit]), built: r.impl ? (r.impl.commits || []).length > 0 : null, reviewed: reviews.length > 0,
+        firstReview: reviews.length ? reviews[0].verdict : null, fixRounds: (r.fixes || []).length, tests: ((r.impl && r.impl.testsAdded) || []).length, misses: misses[r.unit] || [], gateBreaks: gateBreaks[r.unit] || 0 }
+    }),
+    gates: gateRuns,
+    rescue: { items: closeResults.filter(c => c.rescued).length, solved: closeResults.filter(c => c.rescued && settled(c.verdict)).length },
+  },
 }

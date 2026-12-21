@@ -37,8 +37,8 @@ Automatic, no argument needed:
 - Ready empty → an unlock message: what each Waiting item waits on, with questions you can answer
 - pages under ## Awaiting answers are applied before planning
 
-Model and effort come from the app setting when you type /wave; /queue promote recommends one.
-The plan can run single units higher or lower, and units below the risky rows skip their own review.
+Each agent's model and effort come from its persona ([personas.md](personas.md)), not from the app setting; in Antigravity, set the app to the best model first.
+Low-risk units skip their own review, except one in four of those the mid model builds.
 Only Land pushes (at the end of /wave auto, or /wave land), and it never merges.
 ```
 
@@ -51,10 +51,13 @@ Only Land pushes (at the end of /wave auto, or /wave land), and it never merges.
 | `SKILL.md` | The skill itself: plan, go/no-go, run, handoff and auto-mode rules. |
 | `lane-runner.js` | Generic Workflow script that runs the lanes, journeys, open-item close-outs and final gates. Everything project-specific arrives in `args`; don't edit it per wave. |
 | `lane-runner.check.mjs` | Stub-agent check of the runner's control flow. Run `node lane-runner.check.mjs` after any runner edit. |
+| `personas.md` | Who does what in a wave, on which model in each app, and how that split changes on evidence. |
+| `personas.py` | Resolves today's models for the runner, logs each wave's results per rubric row, and moves a row back to the top model when the mid model does badly. State is `personas.json`. |
+| `personas.check.py` | Checks it on a throwaway state. Run `python3 personas.check.py` after any edit to the script, the state or the page. |
 | `protocol-template.md` | Template for the queue's `## Wave protocol` section (branch, author, helpers, hot-file locks, test method, gates). |
 | `helpers/wave-commit.sh` | Commits only the named paths in a shared checkout (`git commit --only`), so one lane's work never rides along in another's commit. |
 | `helpers/lock.sh` | Hot-file locks for files several lanes edit. Takes all paths in one sorted call so lanes can't deadlock. |
-| `helpers/wave-cost.py` | Run-cost table from Claude session transcripts (Claude only). |
+| `helpers/wave-cost.py` | Run-cost table from Claude session transcripts, by role and model, and what the cheaper models saved (Claude only). `wave-cost.check.py` checks its prices. |
 | `helpers/codex-usage.py` | The share of the Codex weekly limit a run took, from Codex's session logs (Codex only). |
 | `codex-host.mjs` | Runs `lane-runner.js`, or any script written for the Workflow tool, under Codex: one `codex exec` per agent, with a journal for `--resume` and a stall watchdog. |
 | `codex-host.check.mjs` | Stub-codex check of the host. Run `node codex-host.check.mjs` after any host edit. |

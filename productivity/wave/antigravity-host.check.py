@@ -32,10 +32,11 @@ def status(args_path):
 class Agents:
     """Stand-in for run_workflow's agent(): answer(role, prompt, turn) returns a turn's result, raises, or awaits."""
     def __init__(self, answer):
-        self.answer, self.calls = answer, []
+        self.answer, self.calls, self.models = answer, [], []
 
     def __call__(self, prompt=None, schema=None, role=None, **kw):
         turns = [0]
+        self.models.append((role, kw.get("model")))
 
         async def turn(p, s=None):
             turns[0] += 1
@@ -94,6 +95,21 @@ return {{ results, review: await agent('review', {{ label: 'review', schema: s }
         assert "Antigravity agent failed" in f.read()
     assert agents.prompts("second")
     print("ok failure: a failed agent stops dependents; resume archives it and runs a replacement")
+
+    # A persona's tier reaches the agent; a tier that fails (quota) falls back to the conversation's model once.
+    script, args_path = fixture("tiers", f"""
+const s = {json.dumps(SCHEMA)}
+return [await agent('top', {{ label: 'top', schema: s }}), await agent('mid', {{ label: 'mid', schema: s, model: 'pro' }}), await agent('light', {{ label: 'light', schema: s, model: 'flash' }})]""")
+    def pro_out_of_quota(role, p, turn):
+        if role == "mid" and agents.models[-1] == ("mid", "pro"):
+            raise RuntimeError("429 RESOURCE_EXHAUSTED")
+        return GOOD
+    agents = Agents(pro_out_of_quota)
+    _, run = bridge(script, args_path, agents)
+    await run
+    assert agents.models == [("top", None), ("mid", "pro"), ("mid", None), ("light", "flash")], agents.models
+    assert "earlier attempt" in agents.prompts("mid")[-1], "the fallback agent checks the failed one's partial work"
+    print("ok tiers: a persona's tier reaches its agent; a failed tier falls back to the conversation's model")
 
     # A stopped workflow: its host keeps running, one agent saved a report, one was cut off mid-job.
     script, args_path = fixture("stopped", f"""
