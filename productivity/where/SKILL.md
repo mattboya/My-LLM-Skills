@@ -1,11 +1,24 @@
 ---
 name: where
 description: Use when the user types /where, or asks where this thread stands - what it was about, whether its work shipped, got implemented or is still in flight, or whether the thread is safe to close - including when they return to a thread after time away.
+argument-hint: |-
+  help   list what /where does; checks nothing
 ---
 
 # /where
 
 One thread's status: what it was about, why it matters, whether its work reached the remote, and whether the thread can close. Read-only (a `git fetch` aside) until the user picks an option. For every open thread in a repo at once, use open-thread-summary.
+
+## Input
+
+`help` as the only word (`/where help`) → print this table as-is (a table, not a code block, so long lines wrap inside their column), then stop. No `git fetch`, no checks, no question.
+
+| Command | What it does |
+|---|---|
+| `/where` | This thread's status, from fresh checks: what it was about, whether its work shipped (commits on the default branch, PRs, Jira keys, queue entries), what is left, and whether it is safe to close. Read-only, apart from a `git fetch`. It ends by asking whether to archive the thread, or which one step saves the loose ends. |
+| `/where help` | This list. |
+
+It also runs when you ask in words where a thread stands, or whether it is safe to close.
 
 ## 1. List what this thread produced
 
