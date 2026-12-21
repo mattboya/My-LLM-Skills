@@ -32,6 +32,12 @@ Long jobs stop dead when a usage limit runs out, often overnight. This skill mak
 python3 ~/.agents/skills/handoff/quota.py --harness <claude | codex | antigravity>
 ```
 
+**In the Claude desktop app** that command has no reading: the app has no statusline. When this session has the `mcp__ccd_session_mgmt__get_usage` tool (load it with ToolSearch if it is deferred), read the usage this way at every check:
+1. Call the tool, and save the JSON it returns to a scratch file with Write.
+2. Add `--app-usage <that file> --models <the models this job's agents run on, comma-separated>` to the command.
+
+A file over 10 minutes old counts as no reading, so do both steps each time. A limit for one model (such as `Weekly · Fable`) counts only when `--models` names that model.
+
 Claude Code → `claude`, Codex → `codex`, Antigravity → `antigravity`. It prints each usage window, then one verdict line (the exit code says the same: 0, 10, 20, 30):
 
 | Verdict | Do |
@@ -39,9 +45,11 @@ Claude Code → `claude`, Codex → `codex`, Antigravity → `antigravity`. It p
 | `ok` | Carry on. |
 | `wait <min>` | Only the short limit is low, and it resets within the hour. Wait that long in the background, then check again and carry on here. Claude Code: a background `sleep <seconds>` (Bash with `run_in_background`); it wakes you when it exits. A harness that can't wait that long → treat it as `handoff`. |
 | `handoff` | Stop, as **Stopping** says. |
-| `unknown` | No reading. Carry on, check again at the next chunk, and say in the final message that usage couldn't be read. For Claude, the reading comes from the statusline (`claude-limits.sh` saves it on each refresh), so it exists only while a terminal Claude Code session runs. |
+| `unknown` | No reading. Carry on, check again at the next chunk, and say in the final message that usage couldn't be read. In a terminal, Claude's reading comes from the statusline (`claude-limits.sh` saves it on each refresh), so it exists only while a terminal Claude Code session runs. |
 
 Each line says how old its reading is. The numbers are account-wide, so other sessions' use counts.
+
+**What a job used:** save a reading at the start (`--json > <file>`), and add `--since <file>` to a later check. It prints `used: <n> points of <window>`, or `used: unknown` when the window reset in between.
 
 ## When to check
 

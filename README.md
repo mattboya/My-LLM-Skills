@@ -76,7 +76,7 @@ productivity/
     protocol-template.md    template for a project's ## Wave protocol
   handoff/                  /handoff skill: stop long jobs near a usage limit, continue in another model
     SKILL.md                when to check, how to stop, HANDOFF.md format, how to continue
-    quota.py                usage left for Claude, Codex or Antigravity, and ok / wait / handoff
+    quota.py                usage left for Claude, Codex or Antigravity, ok / wait / handoff, and what a job used
     claude-limits.sh        statusline pass-through that saves Claude's rate limits for quota.py
 gamedev/
   blender-bpy/               Blender bpy/bmesh and 3D asset optimization rules (SKILL.md only)

@@ -10,8 +10,9 @@ Usage: estimate.py <path/to/WORK_QUEUE.md> [--json] [--with ID,ID] [--only ID,ID
        estimate.py <path/to/WORK_QUEUE.md> --fit HOURS [--lean] [--with ID,ID] [--without ID,ID]
                                                             (JSON: the most Ready items one run finishes in HOURS)
        estimate.py --units N [--lean]                       (JSON: a planned run's weekly usage from its unit count: /wave's plan)
-       estimate.py <the wave's .queue.md> --record "DATE PROJECT" --only ID,ID --hours H [--cost LEDGER] [--lean]
-                                                            (adds a finished wave to waves.json; LEDGER is wave-cost.py's *.cost.md)
+       estimate.py <the wave's .queue.md> --record "DATE PROJECT" --only ID,ID --hours H [--cost LEDGER] [--week-pct N] [--lean]
+                                                            (adds a finished wave to waves.json; LEDGER is wave-cost.py's *.cost.md,
+                                                             N the points handoff/quota.py --since says it used)
        estimate.py --accuracy                               (JSON: how far off the estimates have been, each wave predicted from earlier ones)
        estimate.py --selftest
 Add --codex to any of these to price weekly usage from Codex runs (CODEX_RUN_PCT) instead of Claude's.
@@ -50,8 +51,9 @@ Every method below was replayed on the 21 full runs after 2026-10-20, each predi
   by recent misses did no better. A fit on files gave 36%, too little to give up the chain, which fit and promote need to
   tell what one more item adds. lean_run_hours() has the same shape and is noisier.
 - Ranges are the middle 80% of past actual/estimate ratios.
-Points are DOLLARS_PER_WEEKLY_POINT, measured once on Matt's plan; another plan needs its own (read /usage before and
-after a run).
+Dollars become percent of the week through point_dollars(): what waves recorded with --week-pct measured (the usage read
+at Go and at the handoff), once the newest of them add up to MIN_POINTS. Until then DOLLARS_PER_WEEKLY_POINT, measured
+once on Opus alone. A measured wave includes whatever else the account ran meanwhile.
 
 ponytail: --codex prices from CODEX_RUN_PCT instead. Codex logs the weekly percent itself, and wave/helpers/
 codex-usage.py reads it for a run. The one data point so far is a paused lean run: 2026-10-07 (friendslop-game,
@@ -75,13 +77,15 @@ LEAN_PLAN_H = 1.0      # lean, typing /wave lean to the first lane: the checkers
 LEAN_LANE_FACTOR = 0.09  # lean lanes, as a share of the longest chain
 LEAN_TAIL_H = 0.7      # lean, after the last lane: final gates, any gate fix, handoff
 LEAN_ITEMS_PER_H = 7   # the fastest lean pace: 70 items in 7.4h (10-05)
-DOLLARS_PER_WEEKLY_POINT = 29  # wave-cost.py's: measured 2026-10-03 on Opus 5.5 and Matt's plan
+DOLLARS_PER_WEEKLY_POINT = 29  # wave-cost.py's: measured 2026-10-03 on Opus 5.5 and Matt's plan; point_dollars() replaces it
 UNIT_DOLLARS = (60, 5.0, 0.14)  # a full run's $ from its units: fixed + per unit + per unit squared (docstring)
 LEAN_UNIT_DOLLARS = (45, 6.5, 0)  # the same for a lean run: a straight line
 LEAN_UNITS_PER_ITEM = 1.2      # promote's guess at the units the planner cuts an item into on a lean run (0.9-1.5)
 LEAN_USAGE = 0.35              # Codex only: a lean run's share of a full run's usage (modelled, wave/SKILL.md)
 CODEX_RUN_PCT = (0, 7.2)       # (weekly % fixed, weekly % an item) for a full Codex run: one paused lean run (docstring)
 CODEX_LEAN_UNIT_PCT = 54 / 33  # weekly % a lean Codex unit: 2026-10-07 built 33 units for 54%
+POINT_WAVES, MIN_POINTS = 5, 20  # point_dollars(): the newest measured waves, once they add up to this many points (a
+                                # reading is whole percents, so one small wave is too coarse)
 MIXED_WAVES = 3                # discount(): the share saved comes from this many of the newest mixed waves
 WAVES = os.path.join(os.path.dirname(os.path.realpath(__file__)), 'waves.json')
 CODEX = False                  # ponytail: set from --codex in main; a parameter through every caller if it ever matters
@@ -116,6 +120,13 @@ def run_hours(longest_lane_h, items):
 def lean_run_hours(longest_lane_h, items):
     """Typing /wave lean to handoff: planning, building the longest chain, final gates and handoff (one calibration run)."""
     return max(LEAN_PLAN_H + LEAN_LANE_FACTOR * longest_lane_h + LEAN_TAIL_H, items / LEAN_ITEMS_PER_H)
+
+
+def point_dollars():
+    """Dollars a weekly point: what the newest waves that read the usage before and after really measured."""
+    got = [r for r in HISTORY if r.get('week_pct') and r['dollars'] is not None][-POINT_WAVES:]
+    points = sum(r['week_pct'] for r in got)
+    return sum(r['dollars'] for r in got) / points if points >= MIN_POINTS else DOLLARS_PER_WEEKLY_POINT
 
 
 def top_dollars(r):
@@ -156,7 +167,7 @@ def weekly_pct(items, lean=False):
         fixed, per = CODEX_RUN_PCT
         return (fixed + per * len(items)) * (LEAN_USAGE if lean else 1)
     dollars = unit_dollars(len(items) * LEAN_UNITS_PER_ITEM, True) * (1 - discount(True)) if lean else usage_dollars(items)
-    return dollars / DOLLARS_PER_WEEKLY_POINT
+    return dollars / point_dollars()
 
 
 def unit_dollars(units, lean=False):
@@ -172,8 +183,8 @@ def unit_usage(units, lean=False):
     lo, hi = spread([top_dollars(r) / unit_dollars(r['units'], lean) for r in past('dollars', 'units', lean=lean)])
     dollars = unit_dollars(units, lean) * (1 - discount(lean))
     return {'units': units, 'lean': lean, 'dollars': round(dollars),
-            'weekly_pct': round(dollars / DOLLARS_PER_WEEKLY_POINT, 1),
-            'weekly_pct_range': [round(dollars * lo / DOLLARS_PER_WEEKLY_POINT, 1), round(dollars * hi / DOLLARS_PER_WEEKLY_POINT, 1)],
+            'weekly_pct': round(dollars / point_dollars(), 1),
+            'weekly_pct_range': [round(dollars * lo / point_dollars(), 1), round(dollars * hi / point_dollars(), 1)],
             'usage_basis': usage_basis()}
 
 
@@ -206,7 +217,7 @@ def accuracy(first=8):
             'hours': score([off(r['hours'], run_hours(r['longest_lane_h'], r['items'])) for r in hours[first:]])}
 
 
-def record(text, wave, ids, hours, ledger=None, lean=False, path=WAVES):
+def record(text, wave, ids, hours, ledger=None, lean=False, path=WAVES, week_pct=None):
     """Adds a finished wave to the history and says how far off the estimates were."""
     rows = read_history(path)
     if any(r['wave'] == wave and r['lean'] == lean for r in rows):
@@ -223,7 +234,10 @@ def record(text, wave, ids, hours, ledger=None, lean=False, path=WAVES):
         with open(ledger, encoding='utf-8') as f:
             d = json.loads(f.read().split('```json\n')[1].split('\n```')[0])
         row.update(units=d['units'], dollars=round(d['total']), saved=round(d['saved']) if 'saved' in d else None)
-        said += f"; ${est['lean_weekly_pct' if lean else 'weekly_pct'] * DOLLARS_PER_WEEKLY_POINT:.0f}, cost ${row['dollars']}"
+        said += f"; ${est['lean_weekly_pct' if lean else 'weekly_pct'] * point_dollars():.0f}, cost ${row['dollars']}"
+    if week_pct is not None:   # quota.py --since: the weekly percent read at Go and at the handoff
+        row['week_pct'] = week_pct
+        said += f"; {est['lean_weekly_pct' if lean else 'weekly_pct']:g}% of the week, used {week_pct:g}% of the week"
     write_history(rows + [row], path)
     return said + '. Recorded: the next estimate uses it.'
 
@@ -231,7 +245,9 @@ def record(text, wave, ids, hours, ledger=None, lean=False, path=WAVES):
 def usage_basis():
     if CODEX:
         return 'one paused lean Codex run on a Pro Lite plan (rough; another plan reads differently)'
-    return 'Claude runs, at $%d a weekly point (another plan reads differently)' % DOLLARS_PER_WEEKLY_POINT
+    if point_dollars() != DOLLARS_PER_WEEKLY_POINT:
+        return 'Claude runs, at $%d a weekly point, measured on your newest waves' % point_dollars()
+    return 'Claude runs, at $%d a weekly point (measured once in October 2026; another plan reads differently)' % DOLLARS_PER_WEEKLY_POINT
 
 
 HOLD = re.compile(r'BLOCKED|🚧|\bon hold\b|\bheld\b|waiting on|waits on|\bhold\b', re.I)
@@ -708,6 +724,14 @@ def selftest():
     assert lo <= 1 <= hi, (lo, hi)
     a = accuracy()
     assert a['usage']['waves'] == 2 and a['usage']['average_miss_pct'] < 5 and a['hours']['waves'] == 2, a   # 10 waves, each scored on the 8 or more before it
+    # Dollars turn into percent of the week at the rate real waves measured, once they have measured enough.
+    HISTORY = [past(f, 5 * (f + 1)) for f in (9, 19, 39, 79, 159, 319)]
+    assert point_dollars() == DOLLARS_PER_WEEKLY_POINT and '$29' in usage_basis()
+    HISTORY += [dict(past(99, 400, name='m1'), week_pct=10), dict(past(49, 200, name='m2'), week_pct=9)]
+    assert point_dollars() == DOLLARS_PER_WEEKLY_POINT, '19 measured points are too few to trust'
+    HISTORY += [dict(past(29, 100, name='m3'), week_pct=1)]
+    assert point_dollars() == 35 and '$35' in usage_basis() and 'measured' in usage_basis(), point_dollars()   # $700 for 20 points
+    assert unit_usage(20)['weekly_pct'] == round(unit_dollars(20) / 35, 1)
     HISTORY = real
 
     # /wave's handoff records a wave in one call, however far off the estimate was.
@@ -722,13 +746,15 @@ def selftest():
     assert row == {'wave': '2026-12-21 test', 'lean': False, 'items': 3, 'files': 4, 'units': 7, 'longest_lane_h': 1.92, 'hours': 9.5, 'dollars': 900, 'saved': 100}, row
     assert '$900' in said and '9.5' in said, said
     assert record(q, '2026-12-22 test', ['A-1'], 2.0, None, True, store) and read_history(store)[-1]['dollars'] is None   # no ledger: hours only
+    said = record(q, '2026-12-23 test', ['A-1'], 2.0, ledger, False, store, week_pct=31.0)
+    assert read_history(store)[-1]['week_pct'] == 31.0 and '31% of the week' in said, said
     for bad in ((['A-1'], '2026-12-21 test'), (['Z-9'], '2026-12-23 test'), ([], '2026-12-23 test')):   # a repeat, an unknown ID, no IDs
         try:
             record(q, bad[1], bad[0], 1.0, None, False, store)
             raise AssertionError(f'record must refuse {bad}')
         except ValueError:
             pass
-    assert len(read_history(store)) == 8
+    assert len(read_history(store)) == 9
     print('selftest ok')
 
 
@@ -757,7 +783,8 @@ if __name__ == '__main__':
         if not value('--hours'):
             sys.exit('estimate.py: --record needs --hours')
         try:
-            print(record(text, value('--record'), ids('--only'), float(value('--hours')), value('--cost'), '--lean' in sys.argv))
+            print(record(text, value('--record'), ids('--only'), float(value('--hours')), value('--cost'), '--lean' in sys.argv,
+                         week_pct=float(value('--week-pct')) if value('--week-pct') else None))
         except ValueError as err:
             sys.exit(f'estimate.py: {err}')
         sys.exit(0)
