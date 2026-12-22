@@ -1,15 +1,118 @@
 {
  "tiers": {
-  "claude": {"top": {"model": "opus"}, "mid": {"model": "sonnet"}, "light": {"model": "haiku"}, "rescue": {"model": "fable"}},
-  "codex": {"top": {"family": "astra"}, "mid": {"family": "sol"}, "light": {"family": "luna", "effort": "high"}, "rescue": {"family": "astra", "effort": "max"}},
-  "antigravity": {"top": {"model": "inherit"}, "mid": {"model": "pro"}, "light": {"model": "flash"}, "rescue": null}
+  "claude": {
+   "top": {
+    "model": "opus"
+   },
+   "mid": {
+    "model": "sonnet"
+   },
+   "light": {
+    "model": "haiku"
+   },
+   "rescue": {
+    "model": "fable"
+   }
+  },
+  "codex": {
+   "top": {
+    "family": "astra"
+   },
+   "mid": {
+    "family": "sol"
+   },
+   "light": {
+    "family": "luna",
+    "effort": "high"
+   },
+   "rescue": {
+    "family": "astra",
+    "effort": "max"
+   }
+  },
+  "antigravity": {
+   "top": {
+    "model": "inherit"
+   },
+   "mid": {
+    "model": "pro"
+   },
+   "light": {
+    "model": "flash"
+   },
+   "rescue": null
+  }
  },
  "reviewOneIn": 4,
  "mid": {
-  "claude": {"small": 0, "specified": 0},
-  "codex": {"small": 0, "specified": 0},
-  "antigravity": {"small": 0, "specified": 0}
+  "claude": {
+   "small": 0,
+   "specified": 0
+  },
+  "codex": {
+   "small": 0,
+   "specified": 0
+  },
+  "antigravity": {
+   "small": 0,
+   "specified": 0
+  }
  },
  "moves": [],
- "waves": []
+ "waves": [
+  {
+   "wave": "2026-12-21 iphone-duo-keyboard",
+   "harness": "codex",
+   "lean": false,
+   "effort": "xhigh",
+   "models": {
+    "top": "gpt-6.3-astra",
+    "mid": "gpt-6.2-sol",
+    "light": "gpt-6-luna",
+    "rescue": "gpt-6.3-astra"
+   },
+   "rows": {
+    "specified": {
+     "tier": "mid",
+     "units": 3,
+     "reviewed": 1,
+     "failed": 1,
+     "fixRounds": 1,
+     "high": 0,
+     "medium": 0,
+     "gateBreaks": 0
+    },
+    "cross": {
+     "tier": "top",
+     "units": 2,
+     "reviewed": 0,
+     "failed": 0,
+     "fixRounds": 0,
+     "high": 1,
+     "medium": 1,
+     "gateBreaks": 0
+    },
+    "sensitive": {
+     "tier": "top",
+     "units": 4,
+     "reviewed": 4,
+     "failed": 4,
+     "fixRounds": 6,
+     "high": 5,
+     "medium": 8,
+     "gateBreaks": 0
+    }
+   },
+   "gates": {
+    "light": 4,
+    "rechecked": 4,
+    "cleared": 0
+   },
+   "rescue": {
+    "items": 6,
+    "solved": 2
+   },
+   "hours": 5.316
+  }
+ ]
 }
