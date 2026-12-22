@@ -108,6 +108,8 @@ On Windows without Developer Mode, `ln -s` fails with "Operation not permitted".
 
 Run from the repo root. Edits here are live in every tool immediately, and `git pull` picks up changes made elsewhere. Make the `~/.agents/skills` links even without Codex: the skills find their own files (`estimate.py`, `codex-host.mjs`…) through `~/.agents/skills/<name>/`.
 
+If a real folder with a skill's name is already there (another skill pack's `handoff`, for example), `ln` puts the link inside that folder, and the skill's scripts are not found. Move that folder away first. `ls -ld ~/.agents/skills/handoff` must show a link.
+
 Each skill's `agents/openai.yaml` is Codex's version of `disable-model-invocation`: it runs only when you type it.
 
 The third link is for Google Antigravity (app and IDE; `mkdir -p ~/.gemini/config/skills` first if it isn't there). `/queue` works there with the Codex fallbacks: a local open-questions page, and pasted answers. `/wave` runs there through Antigravity's `run_workflow` tool; it needs the `~/.agents/skills` links too. Antigravity ignores `disable-model-invocation`, so only each skill's "Use when the user types" description keeps it from running on its own.
